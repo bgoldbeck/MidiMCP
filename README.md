@@ -29,6 +29,10 @@ undo/redo local edits, and protect a passage or entire track from further edits.
 **Copy selection for AI** creates a prompt for your connected agent; it includes
 the exact notes and revision and preserves material outside the selection.
 
+## Sound effects
+
+Agents can also make game sound effects from templates in two styles: **retro** (8-bit and 16-bit chip sounds) and **realistic** (layered noise, FM metal and reverb). Ask for "a big realistic fireball" or "a retro coin pickup"; the agent picks a template, sets controls like size, heat or material, renders a 48 kHz WAV, and can export several variations. See [`docs/reference/10-sound-effects.md`](docs/reference/10-sound-effects.md).
+
 ## Run with Docker (any host)
 
 ```bash

@@ -35,7 +35,15 @@ Routes::
     POST  /api/projects/{id}/exports            {format: midi|wav|mp3|json, revision?, speed?, bitrate?}
     GET   /api/projects/{id}/exports/{file}     (download)
     GET   /api/renders/{file}                   (download)
-    WS    /api/events?token=                    (project.updated, project.deleted, library.organized, render.*)
+    GET   /api/sfx-templates?style=&category=
+    GET|POST /api/sfx?style=&search=            (POST {title, templateId?, controls?, style?, layers?, effects?, seed?})
+    GET|PATCH /api/sfx/{id}?revision=           (PATCH {expectedRevision, controls?, title?, seed?, gainDb?, tail?, layers?, effects?})
+    GET   /api/sfx/{id}/revisions
+    POST  /api/sfx/{id}/render                 {revision?}
+    POST  /api/sfx/{id}/exports                {format: wav|mp3, revision?, bitrate?, variations?, amount?, seed?}
+    GET   /api/sfx/{id}/exports/{file}         (download)
+    GET   /api/sfx-renders/{file}              (download)
+    WS    /api/events?token=                    (project.updated, project.deleted, library.organized, render.*, sfx.updated)
 """  # noqa: E501
 
 from __future__ import annotations
@@ -61,6 +69,7 @@ from midimcp.encode import DEFAULT_MP3_BITRATE, MP3_BITRATES, EncodeError, encod
 from midimcp.instruments import UnknownInstrument, resolve_instrument
 from midimcp.music.timing import bar_range
 from midimcp.render import MAX_SPEED, MIN_SPEED, RenderError
+from midimcp.sfx.templates import list_sfx_templates
 from midimcp.soundbanks import DEFAULT_BANK_ID, SoundbankError
 from midimcp.store.errors import StoreError
 from midimcp.views import export_project as export_project_files
@@ -95,6 +104,9 @@ _STATUS_BY_CODE = {
     "BANK_NOT_FOUND": 404,
     "JOB_NOT_FOUND": 404,
     "UNKNOWN_TEMPLATE": 404,
+    "UNKNOWN_SFX_TEMPLATE": 404,
+    "SFX_NOT_FOUND": 404,
+    "SFX_EXISTS": 409,
     "INVALID_TEMPLATE": 422,
     "COLLECTION_NOT_FOUND": 404,
     "INVALID_COLLECTION": 422,
@@ -772,6 +784,127 @@ def register_api(server: MCPServer, ctx: AppContext) -> None:
     @route("/api/renders/{name}", ["GET"])
     async def render_download(request: Request) -> Response:
         path = ctx.render_file(request.path_params["name"])
+        if path is None:
+            return _error_response(ApiError("NOT_FOUND", "no such render", 404))
+        return FileResponse(path, media_type="audio/wav")
+
+    @route("/api/sfx-templates", ["GET"])
+    async def sfx_templates(request: Request) -> Response:
+        q = request.query_params
+        return await _call(
+            lambda: {"templates": list_sfx_templates(q.get("style"), q.get("category"))}
+        )
+
+    @route("/api/sfx", ["GET", "POST"])
+    async def sfx_collection(request: Request) -> Response:
+        if request.method == "GET":
+            q = request.query_params
+            return await _call(lambda: {"sfx": ctx.sfx.list(q.get("style"), q.get("search"))})
+        try:
+            data = await _body(request)
+        except Exception as exc:
+            return _error_response(exc)
+
+        def create() -> dict:
+            snap = ctx.sfx.create(
+                str(data.get("title") or "Sound effect"),
+                template_id=data.get("templateId"),
+                controls=data.get("controls"),
+                style=data.get("style"),
+                category=data.get("category"),
+                layers=data.get("layers"),
+                effects=data.get("effects"),
+                seed=int(data.get("seed", 1)),
+                author="user",
+            )
+            return ctx.sfx.view(snap)
+
+        return await _call(create)
+
+    @route("/api/sfx/{sfx_id}", ["GET", "PATCH"])
+    async def sfx_item(request: Request) -> Response:
+        sfx_id = request.path_params["sfx_id"]
+        if request.method == "GET":
+            revision = request.query_params.get("revision")
+            return await _call(
+                lambda: ctx.sfx.view(
+                    ctx.sfx.get(sfx_id, int(revision) if revision is not None else None)
+                )
+            )
+        try:
+            data = await _body(request)
+            expected = _int(data, "expectedRevision", required=True)
+        except Exception as exc:
+            return _error_response(exc)
+        return await _call(
+            lambda: ctx.sfx.view(
+                ctx.sfx.update(
+                    sfx_id,
+                    expected,
+                    title=data.get("title"),
+                    controls=data.get("controls"),
+                    seed=data.get("seed"),
+                    gain_db=data.get("gainDb"),
+                    tail=data.get("tail"),
+                    layers=data.get("layers"),
+                    effects=data.get("effects"),
+                    author="user",
+                )
+            )
+        )
+
+    @route("/api/sfx/{sfx_id}/revisions", ["GET"])
+    async def sfx_revisions(request: Request) -> Response:
+        sfx_id = request.path_params["sfx_id"]
+        return await _call(
+            lambda: {"sfxId": sfx_id, "revisions": ctx.sfx.store.list_revisions(sfx_id)}
+        )
+
+    @route("/api/sfx/{sfx_id}/render", ["POST"])
+    async def sfx_render(request: Request) -> Response:
+        sfx_id = request.path_params["sfx_id"]
+        try:
+            data = await _body(request)
+            revision = _int(data, "revision")
+        except Exception as exc:
+            return _error_response(exc)
+        return await _call(ctx.sfx.render, sfx_id, revision)
+
+    @route("/api/sfx/{sfx_id}/exports", ["POST"])
+    async def sfx_export(request: Request) -> Response:
+        sfx_id = request.path_params["sfx_id"]
+        try:
+            data = await _body(request)
+            fmt = str(data.get("format", "wav"))
+            revision = _int(data, "revision")
+            bitrate = _int(data, "bitrate") or DEFAULT_MP3_BITRATE
+            count = _int(data, "variations")
+        except Exception as exc:
+            return _error_response(exc)
+        if count:
+            return await _call(
+                lambda: ctx.sfx.variations(
+                    sfx_id,
+                    count,
+                    amount=float(data.get("amount", 0.5)),
+                    seed=int(data.get("seed", 1)),
+                    revision=revision,
+                    fmt=fmt,
+                    bitrate=bitrate,
+                )
+            )
+        return await _call(lambda: ctx.sfx.export(sfx_id, fmt, revision=revision, bitrate=bitrate))
+
+    @route("/api/sfx/{sfx_id}/exports/{name}", ["GET"])
+    async def sfx_export_download(request: Request) -> Response:
+        path = ctx.sfx.export_file(request.path_params["sfx_id"], request.path_params["name"])
+        if path is None:
+            return _error_response(ApiError("NOT_FOUND", "no such export", 404))
+        return FileResponse(path, media_type=media_type(path.name), filename=path.name)
+
+    @route("/api/sfx-renders/{name}", ["GET"])
+    async def sfx_render_download(request: Request) -> Response:
+        path = ctx.sfx.render_file(request.path_params["name"])
         if path is None:
             return _error_response(ApiError("NOT_FOUND", "no such render", 404))
         return FileResponse(path, media_type="audio/wav")

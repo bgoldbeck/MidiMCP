@@ -88,7 +88,7 @@ Plan: the "MidiMCP DAW and Sound Effects Plan" doc (2026-11-30). SFX are their o
 
 | # | Feature | Branch | Delivers |
 |---|---|---|---|
-| 54 | 🟨 SFX engine, patches, templates, variations, MCP tools | `feature/sfx-engine-and-templates` | Layered synth (oscillators, noise, FM, envelopes, pitch sweeps, filters) with a built-in effect chain, SFX patches with immutable revisions, retro and realistic templates, seeded variations, WAV/MP3 export, MCP tools |
+| 54 | ✅ SFX engine, patches, templates, variations, MCP tools | `feature/sfx-engine-and-templates` | Layered synth (oscillators, noise, FM, envelopes, pitch sweeps, filters) with a built-in effect chain, SFX patches with immutable revisions, retro and realistic templates, seeded variations, WAV/MP3 export, MCP tools |
 | 55 | ⬜ Sound effects tab in the web UI | `feature/sfx-library-tab` | Browse, play, create from template, tweak controls, download |
 | 56 | ⬜ SFX as one-shot clips in songs | `feature/sfx-clips-in-songs` | Place a rendered SFX on an FX track (needs audio clips in the score) |
 
