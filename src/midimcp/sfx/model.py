@@ -16,7 +16,8 @@ from pydantic.alias_generators import to_camel
 
 from midimcp.model.score import ID_PATTERN
 
-SFX_SCHEMA_VERSION: Final = "sfx-1.0.0"
+SFX_SCHEMA_VERSION: Final = "sfx-1.1.0"  # 1.1 adds modes, droplets, impulses, crackle,
+# formants and pitch jitter; 1.0 documents load unchanged
 SAMPLE_RATE: Final = 48_000
 MAX_LAYERS: Final = 8
 MAX_DURATION_SECONDS: Final = 10.0
@@ -89,15 +90,45 @@ class Fm(SfxModel):
     ] = 0.0
 
 
+class Mode(SfxModel):
+    """One resonant mode of a struck object: a sine at ratio x frequency, ringing out."""
+
+    ratio: Annotated[float, Field(gt=0.0, le=64.0)]
+    gain_db: Annotated[float, Field(ge=-60.0, le=12.0)] = 0.0
+    decay: Annotated[float, Field(gt=0.0, le=10.0, description="Seconds to fall 60 dB")] = 0.5
+
+
+class Formant(SfxModel):
+    """A fixed body resonance (wood, a room, a hollow) added as a parallel band-pass."""
+
+    hz: Hz
+    q: Annotated[float, Field(ge=0.5, le=40.0)] = 4.0
+    gain_db: Annotated[float, Field(ge=-60.0, le=24.0)] = 0.0
+
+
 class Layer(SfxModel):
     id: Identifier
     name: Annotated[str, Field(min_length=1, max_length=60)] = "layer"
-    source: Literal["sine", "square", "triangle", "saw", "pulse", "noise", "fm"]
-    frequency: Hz = 440.0
-    noise_color: Literal["white", "pink", "brown", "chip"] = Field(
-        default="white",
-        description="noise only; chip = 8-bit sample-and-hold noise clocked at frequency",
+    source: Literal[
+        "sine", "square", "triangle", "saw", "pulse", "noise", "fm", "modes", "droplets", "impulses"
+    ] = Field(
+        description="modes = struck metal/glass/wood partials; droplets = random rising sine "
+        "blips (water, bubbles); impulses = a click train at frequency (creaks, rattles)"
     )
+    frequency: Hz = 440.0
+    noise_color: Literal["white", "pink", "brown", "chip", "crackle"] = Field(
+        default="white",
+        description="noise only; chip = 8-bit sample-and-hold noise clocked at frequency; "
+        "crackle = sparse random clicks at density per second (fire, gravel, grass)",
+    )
+    density: Annotated[
+        float, Field(ge=1.0, le=5_000.0, description="Events per second (crackle, droplets)")
+    ] = 200.0
+    modes: list[Mode] = Field(default_factory=list, max_length=24)
+    detune: Annotated[
+        float, Field(ge=0.0, le=20.0, description="modes: Hz split into beating pairs")
+    ] = 0.0
+    formants: list[Formant] = Field(default_factory=list, max_length=8)
     pulse_width: Annotated[float, Field(ge=0.05, le=0.95)] = 0.25
     fm: Fm | None = None
     pitch: list[PitchPoint] = Field(default_factory=list, max_length=64)
@@ -106,6 +137,10 @@ class Layer(SfxModel):
     )
     vibrato_rate: Annotated[float, Field(ge=0.0, le=60.0)] = 0.0
     vibrato_depth: Annotated[float, Field(ge=0.0, le=12.0, description="semitones")] = 0.0
+    jitter: Annotated[
+        float, Field(ge=0.0, le=24.0, description="Random pitch wander, semitones")
+    ] = 0.0
+    jitter_rate: Annotated[float, Field(ge=0.5, le=200.0, description="Wander speed, Hz")] = 8.0
     envelope: Envelope = Field(default_factory=Envelope)
     filter: Filter | None = None
     start: Seconds = 0.0
@@ -116,6 +151,8 @@ class Layer(SfxModel):
     def _fm_needs_settings(self) -> Layer:
         if self.source == "fm" and self.fm is None:
             self.fm = Fm()
+        if self.source == "modes" and not self.modes:
+            raise ValueError(f"layer {self.id!r}: source modes needs at least one mode")
         return self
 
 
@@ -153,7 +190,7 @@ class Effects(SfxModel):
 
 
 class SfxPatch(SfxModel):
-    schema_version: Literal["sfx-1.0.0"] = SFX_SCHEMA_VERSION
+    schema_version: Literal["sfx-1.0.0", "sfx-1.1.0"] = SFX_SCHEMA_VERSION
     sfx_id: Identifier
     revision: Annotated[int, Field(ge=0)] = 0
     title: Annotated[str, Field(min_length=1, max_length=200)]

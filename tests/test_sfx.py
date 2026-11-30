@@ -182,9 +182,9 @@ def test_service_revisions_and_conflicts(service: SfxService) -> None:
 
 def test_layer_edits_add_change_and_remove(service: SfxService) -> None:
     service.create("Clank", template_id="realistic-sword-clank")
-    snap = service.update_layer("clank", 1, "partial-1", changes={"envelope": {"decay": 0.9}})
-    assert snap.patch.layer("partial-1").envelope.decay == 0.9
-    assert snap.patch.layer("partial-1").envelope.attack == pytest.approx(0.0008)
+    snap = service.update_layer("clank", 1, "blade-a", changes={"envelope": {"decay": 0.9}})
+    assert snap.patch.layer("blade-a").envelope.decay == 0.9
+    assert snap.patch.layer("blade-a").envelope.attack == pytest.approx(0.0004)
     snap = service.update_layer(
         "clank", 2, "sparkle", changes={"source": "sine", "frequency": 5000}
     )
@@ -298,3 +298,72 @@ def test_web_api_sound_effects(tmp_path: Path) -> None:
 def test_mp3_export(service: SfxService) -> None:
     service.create("Zap", template_id="retro-laser")
     assert service.export("zap", "mp3")["file"] == "zap-r1.mp3"
+
+
+# ---------------------------------------------------- realism building blocks
+
+
+def _layer_audio(**fields: Any) -> np.ndarray:
+    from midimcp.sfx.engine import render_layer
+    from midimcp.sfx.model import Layer
+
+    return render_layer(Layer.model_validate({"id": "x", **fields}), seed=5)
+
+
+def test_modes_ring_and_high_modes_die_first() -> None:
+    audio = _layer_audio(
+        source="modes",
+        frequency=1000,
+        modes=[{"ratio": 1, "decay": 1.0}, {"ratio": 4.3, "decay": 0.1}],
+        envelope={"attack": 0.001, "hold": 1.0, "decay": 0.01, "release": 0},
+    )
+    early, late = audio[: SAMPLE_RATE // 20], audio[SAMPLE_RATE // 2 : SAMPLE_RATE // 2 + 2400]
+    assert _band_db(early, 4200, 4400) > _band_db(early, 900, 1100) - 15
+    assert _band_db(late, 4200, 4400) < _band_db(late, 900, 1100) - 30
+
+
+def test_crackle_density_and_droplets_and_impulses() -> None:
+    env = {"attack": 0.0, "hold": 1.0, "decay": 0.0, "release": 0.0}
+    sparse = _layer_audio(source="noise", noise_color="crackle", density=20, envelope=env)
+    dense = _layer_audio(source="noise", noise_color="crackle", density=2000, envelope=env)
+    assert np.mean(np.abs(sparse) > 0.05) < np.mean(np.abs(dense) > 0.05)
+    drops = _layer_audio(source="droplets", frequency=1500, density=100, envelope=env)
+    assert 800 < float(np.argmax(np.abs(np.fft.rfft(drops)))) < 4000  # energy near 1-4 kHz
+    clicks = _layer_audio(source="impulses", frequency=50, envelope=env)
+    peaks = np.flatnonzero(
+        (clicks[1:-1] > clicks[:-2]) & (clicks[1:-1] > clicks[2:]) & (clicks[1:-1] > 0.25)
+    )
+    assert 30 <= len(peaks) <= 70
+
+
+def test_formants_shape_the_body_and_jitter_is_seeded() -> None:
+    env = {"attack": 0.0, "hold": 0.5, "decay": 0.0, "release": 0.0}
+    body = _layer_audio(source="noise", envelope=env, formants=[{"hz": 800, "q": 10, "gainDb": 0}])
+    assert _band_db(body, 750, 850) > _band_db(body, 3000, 5000) + 20
+    a = _layer_audio(source="sine", frequency=300, jitter=3, envelope=env)
+    b = _layer_audio(source="sine", frequency=300, jitter=3, envelope=env)
+    plain = _layer_audio(source="sine", frequency=300, envelope=env)
+    assert np.array_equal(a, b) and not np.allclose(a, plain)
+
+
+def test_version_1_0_patches_still_load() -> None:
+    patch = SfxPatch.model_validate(
+        {
+            "schemaVersion": "sfx-1.0.0",
+            "sfxId": "old",
+            "title": "Old",
+            "style": "retro",
+            "layers": [{"id": "a", "source": "square"}],
+        }
+    )
+    assert render_patch(patch).clipped_samples == 0
+
+
+def test_realistic_sword_clank_is_a_dense_bright_ring_not_a_bell() -> None:
+    recipe = TEMPLATES["realistic-sword-clank"].build(
+        TEMPLATES["realistic-sword-clank"].resolve_controls({})
+    )
+    assert sum(len(layer.modes) for layer in recipe.layers) >= 30
+    report = analyse(render_patch(patch_from("realistic-sword-clank")))
+    above_2k = sum(b["share"] for b in report["bands"] if b["hz"] >= 2000)
+    assert above_2k > 0.7

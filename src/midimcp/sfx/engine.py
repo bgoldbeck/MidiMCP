@@ -20,7 +20,7 @@ import numpy as np
 
 from midimcp.sfx.model import SAMPLE_RATE, Effects, Envelope, Filter, Layer, SfxPatch
 
-ENGINE_VERSION: Final = "sfx-engine-1"
+ENGINE_VERSION: Final = "sfx-engine-2"
 _FRAME: Final = 1024
 _HOP: Final = 256
 BANDS_HZ: Final = (31.5, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000)
@@ -96,7 +96,18 @@ def _curve(points: list[tuple[float, float]], t: np.ndarray, step: bool) -> np.n
     return np.interp(t, times, values)
 
 
-def frequency_curve(layer: Layer, frames: int) -> np.ndarray:
+def _wander(rng: np.random.Generator, frames: int, depth: float, rate: float) -> np.ndarray:
+    """Smooth random wander in [-depth, depth], changing about ``rate`` times a second."""
+    step = max(1, int(SAMPLE_RATE / rate))
+    knots = rng.uniform(-1.0, 1.0, size=frames // step + 2) * depth
+    x = np.arange(frames) / step
+    lo = np.floor(x).astype(np.int64)
+    frac = x - lo
+    smooth = frac * frac * (3 - 2 * frac)  # smoothstep between knots
+    return knots[lo] * (1 - smooth) + knots[lo + 1] * smooth
+
+
+def frequency_curve(layer: Layer, frames: int, seed: int = 0) -> np.ndarray:
     t = np.arange(frames) / SAMPLE_RATE
     semis = np.zeros(frames)
     if layer.pitch:
@@ -105,6 +116,10 @@ def frequency_curve(layer: Layer, frames: int) -> np.ndarray:
         )
     if layer.vibrato_rate > 0 and layer.vibrato_depth > 0:
         semis = semis + layer.vibrato_depth * np.sin(2 * np.pi * layer.vibrato_rate * t)
+    if layer.jitter > 0:
+        # its own stream, so adding wander never changes the layer's noise
+        rng = layer_rng(seed, f"{layer.id}:jitter")
+        semis = semis + _wander(rng, frames, layer.jitter, layer.jitter_rate)
     return np.clip(layer.frequency * 2.0 ** (semis / 12.0), 1.0, SAMPLE_RATE / 2 - 1)
 
 
@@ -142,15 +157,99 @@ def _chip_noise(rng: np.random.Generator, freq: np.ndarray) -> np.ndarray:
     return bits[clock] * 0.8
 
 
-def oscillator(layer: Layer, frames: int, rng: np.random.Generator) -> np.ndarray:
+def _click_kernel(ms: float) -> np.ndarray:
+    n = max(2, int(ms * 1e-3 * SAMPLE_RATE * 5))
+    return np.exp(-np.arange(n) / (ms * 1e-3 * SAMPLE_RATE))
+
+
+def _normalise(x: np.ndarray) -> np.ndarray:
+    peak = float(np.max(np.abs(x))) if len(x) else 0.0
+    return x / peak if peak > 1e-12 else x
+
+
+def _crackle(rng: np.random.Generator, frames: int, density: float) -> np.ndarray:
+    """Sparse random clicks of random size: fire crackle, gravel, dry leaves."""
+    count = int(rng.poisson(density * frames / SAMPLE_RATE))
+    out = np.zeros(frames)
+    if count:
+        where = rng.integers(0, frames, size=count)
+        sizes = rng.exponential(1.0, size=count) * rng.choice([-1.0, 1.0], size=count)
+        np.add.at(out, where, sizes)
+    burst = rng.standard_normal(len(_click_kernel(0.25))) * _click_kernel(0.25)
+    return _normalise(np.convolve(out, burst)[:frames])
+
+
+def _modes(layer: Layer, freq: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Modal synthesis: each mode rings at its own ratio and dies at its own rate."""
+    frames = len(freq)
+    t = np.arange(frames) / SAMPLE_RATE
+    out = np.zeros(frames)
+    base_cycles = _phase(freq)
+    for mode in layer.modes:
+        if layer.frequency * mode.ratio >= SAMPLE_RATE / 2 - 100:
+            continue
+        amp = 10 ** (mode.gain_db / 20) * np.exp(-6.9 * t / mode.decay)
+        phase = rng.uniform(0, 1)
+        if layer.detune > 0:
+            # two close partials beat against each other like a real bar or bell
+            split = layer.detune / 2 * t
+            pair = np.sin(2 * np.pi * (base_cycles * mode.ratio + split + phase))
+            pair += np.sin(2 * np.pi * (base_cycles * mode.ratio - split + phase * 1.7))
+            out += amp * pair * 0.5
+        else:
+            out += amp * np.sin(2 * np.pi * (base_cycles * mode.ratio + phase))
+    return _normalise(out)
+
+
+def _droplets(rng: np.random.Generator, freq: np.ndarray, density: float) -> np.ndarray:
+    """Random short sine chirps that rise in pitch, like bubbles and water drops."""
+    frames = len(freq)
+    count = int(rng.poisson(density * frames / SAMPLE_RATE))
+    out = np.zeros(frames)
+    for _ in range(min(count, 4000)):
+        start = int(rng.integers(0, frames))
+        length = int(rng.uniform(0.006, 0.04) * SAMPLE_RATE)
+        end = min(frames, start + length)
+        n = end - start
+        if n < 8:
+            continue
+        local = np.arange(n) / SAMPLE_RATE
+        f0 = freq[start] * 2 ** rng.normal(0, 0.45)
+        rise = rng.uniform(0.5, 2.5)
+        f = np.clip(f0 * (1 + rise * local / (length / SAMPLE_RATE)), 20, SAMPLE_RATE / 2 - 100)
+        env = np.exp(-local / (length / SAMPLE_RATE / 3)) * (1 - np.exp(-local / 0.0008))
+        out[start:end] += (
+            rng.exponential(1.0) * env * np.sin(2 * np.pi * np.cumsum(f) / SAMPLE_RATE)
+        )
+    return _normalise(out)
+
+
+def _impulses(rng: np.random.Generator, freq: np.ndarray) -> np.ndarray:
+    """One click per cycle of ``freq`` with uneven strength: stick-slip creaks, rattles."""
+    clock = np.floor(_phase(freq)).astype(np.int64)
+    ticks = np.flatnonzero(np.diff(clock, prepend=clock[0])) if len(clock) else []
+    out = np.zeros(len(freq))
+    out[ticks] = rng.uniform(0.3, 1.0, size=len(ticks))
+    return _normalise(np.convolve(out, _click_kernel(0.15))[: len(freq)])
+
+
+def oscillator(layer: Layer, frames: int, rng: np.random.Generator, seed: int = 0) -> np.ndarray:
     if frames == 0:
         return np.zeros(0)
-    freq = frequency_curve(layer, frames)
+    freq = frequency_curve(layer, frames, seed)
     source = layer.source
     if source == "noise":
         if layer.noise_color == "chip":
             return _chip_noise(rng, freq)
+        if layer.noise_color == "crackle":
+            return _crackle(rng, frames, layer.density)
         return _colored_noise(rng, frames, layer.noise_color)
+    if source == "modes":
+        return _modes(layer, freq, rng)
+    if source == "droplets":
+        return _droplets(rng, freq, layer.density)
+    if source == "impulses":
+        return _impulses(rng, freq)
     cycles = _phase(freq)
     frac = cycles % 1.0
     if source == "sine":
@@ -210,6 +309,17 @@ def spectral_filter(signal: np.ndarray, flt: Filter, start_time: float = 0.0) ->
         norm[start : start + _FRAME] += window**2
     norm[norm < 1e-9] = 1.0
     return (out / norm)[pad : pad + frames]
+
+
+def resonate(signal: np.ndarray, layer: Layer) -> np.ndarray:
+    """Sum of parallel band-passes: a fixed body (wood panel, hollow, room)."""
+    n = len(signal)
+    spec = np.fft.rfft(signal)
+    f = np.fft.rfftfreq(n, 1 / SAMPLE_RATE)
+    gain = np.zeros_like(f)
+    for formant in layer.formants:
+        gain += 10 ** (formant.gain_db / 20) * _magnitude("bandpass", f, formant.hz, formant.q)
+    return np.fft.irfft(spec * gain, n=n)
 
 
 def _static_curve(signal: np.ndarray, low_cut: float, high_cut: float) -> np.ndarray:
@@ -300,7 +410,9 @@ def render_layer(layer: Layer, seed: int) -> np.ndarray:
     """Mono samples for one layer (its own length, starting at 0)."""
     frames = round(layer.envelope.length * SAMPLE_RATE)
     rng = layer_rng(seed, layer.id)
-    signal = oscillator(layer, frames, rng) * amplitude_envelope(layer.envelope, frames)
+    signal = oscillator(layer, frames, rng, seed) * amplitude_envelope(layer.envelope, frames)
+    if layer.formants and frames:
+        signal = resonate(signal, layer)
     if layer.filter is not None:
         signal = spectral_filter(signal, layer.filter)
     return signal * 10 ** (layer.gain_db / 20)

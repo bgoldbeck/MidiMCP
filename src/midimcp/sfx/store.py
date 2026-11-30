@@ -22,7 +22,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from midimcp.model.score import is_valid_identifier
-from midimcp.sfx.model import SfxPatch
+from midimcp.sfx.model import SFX_SCHEMA_VERSION, SfxPatch
 from midimcp.store.errors import CorruptProject, RevisionConflict, RevisionNotFound, StoreError
 from midimcp.store.files import pretty_json_bytes, read_json, write_exclusive
 
@@ -139,7 +139,9 @@ class SfxStore:
             head = self.load(patch.sfx_id)
             if head.revision != expected_revision:
                 raise RevisionConflict(patch.sfx_id, expected_revision, head.revision)
-            new = patch.model_copy(update={"revision": head.revision + 1})
+            new = patch.model_copy(
+                update={"revision": head.revision + 1, "schema_version": SFX_SCHEMA_VERSION}
+            )
             return self._write(self._existing(patch.sfx_id), new, author, summary)
 
     # ------------------------------------------------------------ reads
