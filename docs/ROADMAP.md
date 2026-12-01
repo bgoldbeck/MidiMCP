@@ -104,7 +104,7 @@ Plan: the "MidiMCP DAW and Sound Effects Plan" doc (2026-11-30). Intent-level MC
 | 44 | ✅ Section tools | `feature/section-tools` | `insert_bars`, `delete_bars`, `duplicate_bars` (insert or overwrite), `move_bars` by bars or `section_id`; every track, automation, chords, sections and loop move together; lock-aware |
 | 45 | ✅ Patterns (clips) and point markers | `feature/patterns-and-markers` | Score schema 1.4.0: `patterns`, per-track `placements`, `markers`. `save_pattern` (capture or notes; editing rewrites every placement), `place_pattern` (repeat, transpose), `remove_placements`, `delete_pattern`, `set_markers` (MIDI cue markers, imported back); bar edits move placements and markers |
 | 46 | ✅ Solo, volume and pan automation, `get_mix` | `feature/mix-controls` | Schema 1.5.0: track `solo` (render and playback respect it; web UI checkbox), `volume` (CC7) and `pan` (CC10) lanes resting at the track gain and pan, MIDI round trip, `get_mix`. Stereo `width` moves to item 20, since it needs per-track stems |
-| 47 | 🟨 MIDI-native sends: reverb, chorus, brightness | `feature/midi-sends` | Per-track reverb send (CC91), chorus send (CC93) and brightness (CC74), with automation lanes; FluidSynth obeys them and they survive MIDI export |
+| 47 | ✅ MIDI-native sends: reverb, chorus, brightness | `feature/midi-sends` | Schema 1.7.0: per-track `reverbSend` (CC91), `chorusSend` (CC93) and `brightness` (CC74 plus the SF2 filter-cutoff NRPN FluidSynth obeys), lanes `reverb`, `chorus`, `brightness`, MIDI round trip, `get_mix`; sampled tracks refuse them |
 
 ## Open decisions (owner input welcome, safe defaults used meanwhile)
 

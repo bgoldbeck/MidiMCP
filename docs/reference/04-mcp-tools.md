@@ -164,6 +164,14 @@ Placed notes are real notes, so playback, export and the checking tools need not
 
 Stereo `width` comes with the per-track effect chain (roadmap 48): normal renders play the GM tracks in one synth pass, so there is no per-track stereo signal to widen yet. Stems export (roadmap 20) renders each track on its own.
 
+## MIDI sends (feature 47)
+
+- `update_track` takes `reverb_send` (CC91) and `chorus_send` (CC93), 0–127 with 0 dry, and `brightness` (CC74, 64 = as sampled, lower is darker). FluidSynth applies them in renders and playback renders, and MIDI export keeps them (imported back as the track's values).
+- `set_automation` lanes `reverb`, `chorus` and `brightness` change them over time (a filter sweep is a `brightness` ramp); they start from the track's values.
+- Brightness is also sent as the SoundFont 2.01 filter-cutoff NRPN (MSB 120, LSB 8), since FluidSynth has no default CC74 mapping. Below 64 darkens every instrument; above 64 only brightens instruments whose samples are filtered.
+- Sampled (sfizz) tracks refuse these; a GM track switched to a sample with sends set gets the `SENDS_IGNORED_BY_SAMPLER` warning.
+- `get_mix` reports each track's sends and brightness and their lane ranges.
+
 ## Tempo map (feature 23)
 
 `set_tempo_map` replaces the tempo changes: points by `bar` or `tick` with `bpm`; `rampToNext` glides in a straight line (in BPM) to the next point, stored as steps every beat (`resolution_ticks`). A point at bar 1 sets the starting tempo. Durations, renders, browser playback and MIDI export (`set_tempo` events, imported back) follow the map, and bar editing moves it with the music. Meter changes are not supported yet.

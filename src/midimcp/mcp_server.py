@@ -587,12 +587,31 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
             bool | None,
             Field(description="While any track is soloed, only soloed tracks play and render"),
         ] = None,
+        reverb_send: Annotated[
+            int | None,
+            Field(ge=0, le=127, description="CC91 reverb send, 0 = dry (default), 40 = roomy"),
+        ] = None,
+        chorus_send: Annotated[
+            int | None,
+            Field(ge=0, le=127, description="CC93 chorus send, 0 = dry (default)"),
+        ] = None,
+        brightness: Annotated[
+            int | None,
+            Field(
+                ge=0,
+                le=127,
+                description="CC74 brightness: 64 = as sampled (default), lower = darker/muffled, "
+                "higher = brighter",
+            ),
+        ] = None,
         operation_id: str | None = None,
         sampler: SamplerBinding | None = _OMITTED_SAMPLER,
         release_seconds: Annotated[float, Field(ge=0, le=2)] | None = _OMITTED_RELEASE,
     ) -> dict[str, Any]:
         """Change track properties. Null sampler selects GM. Null release_seconds uses the
         sampled flute's default release. Omitted fields keep their current settings.
+        reverb_send, chorus_send and brightness are MIDI sends the GM synth applies (and
+        MIDI export keeps); sampled tracks refuse them.
         """
         changes: dict[str, Any] = {
             k: v
@@ -602,6 +621,9 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
                 "pan": pan,
                 "mute": mute,
                 "solo": solo,
+                "reverb_send": reverb_send,
+                "chorus_send": chorus_send,
+                "brightness": brightness,
             }.items()
             if v is not None
         }
@@ -1639,7 +1661,17 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
         project_id: str,
         expected_revision: int,
         track_id: str,
-        lane: Literal["expression", "modulation", "pitchBend", "sustain", "volume", "pan"],
+        lane: Literal[
+            "expression",
+            "modulation",
+            "pitchBend",
+            "sustain",
+            "volume",
+            "pan",
+            "reverb",
+            "chorus",
+            "brightness",
+        ],
         points: list[PointIn],
         start_bar: Annotated[int | None, Field(description="1-based, inclusive")] = None,
         end_bar: Annotated[int | None, Field(description="1-based, inclusive")] = None,
@@ -1659,6 +1691,9 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
         setting resumes at the end of the edited range. volume = CC7 track fader for fades
         over a section (0-127; the track's gainDb sets where it starts); pan = CC10 pan
         movement (0 left, 64 centre, 127 right; the track's pan sets where it starts).
+        reverb / chorus = CC91 / CC93 send over time (0 dry; starts at the track's send);
+        brightness = CC74 filter sweep (64 as sampled, 0 muffled, 127 bright; starts at
+        the track's brightness). GM tracks only: sampled tracks refuse these three.
         """
         snap = service.get_project(project_id)
         lo, hi = _range(snap.score, start_bar, end_bar, start_tick, end_tick)

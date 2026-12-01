@@ -121,6 +121,8 @@ Use `set_tempo_map` sparingly: a ritardando into a final cadence (`rampToNext` f
 
 Use `get_mix` to see levels and pans in one call. Fade a part in or out with `set_automation` lane `volume` (CC7) and move it across the stereo field with lane `pan`; keep `expression` for phrasing inside a part. `solo` is for checking a part on its own: turn it off again before you finish.
 
+Give parts a place in the room with `update_track`: `reverb_send` 30–60 pushes a part back (pads, strings, distant flutes), near 0 keeps it close and dry (bass, drums, a lead that must speak); `chorus_send` 20–50 thickens pads and strings. `brightness` below 64 muffles a part (a dream, underwater, a far-off band); a `brightness` lane ramp from about 20 up to 64 is a filter sweep into a section.
+
 ## Patterns and markers
 
 For a groove, ostinato or drum beat that repeats, write it once, `save_pattern` it (from the track's bars), then `place_pattern` with `repeat`. To change every repeat, save the pattern again. To vary one repeat, `remove_placements` it with `keep_notes=true` and edit those notes. Use `set_markers` for cues the game cares about ("boss enters", "loop point").

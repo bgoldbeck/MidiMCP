@@ -21,9 +21,10 @@ from midimcp.music.theory import MODES, normalize_mode, parse_note_name
 # 1.4.0 adds reusable note patterns, their placements on tracks, and point markers.
 # 1.5.0 adds track solo and volume (CC7) and pan (CC10) automation lanes.
 # 1.6.0 adds a tempo map: tempo changes after the starting tempo.
-SCORE_SCHEMA_VERSION: Final = "1.6.0"
+# 1.7.0 adds track reverb and chorus sends and brightness, each with a lane.
+SCORE_SCHEMA_VERSION: Final = "1.7.0"
 SUPPORTED_SCORE_SCHEMA_VERSIONS: Final = frozenset(
-    {"1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.5.0", SCORE_SCHEMA_VERSION}
+    {"1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.5.0", "1.6.0", SCORE_SCHEMA_VERSION}
 )
 
 ID_PATTERN: Final = r"^[a-z0-9][a-z0-9_-]{0,63}$"
@@ -83,6 +84,10 @@ AUTOMATION_LANES: Final[dict[str, tuple[str, int, int, int]]] = {
     # Volume and pan rest at the track's own gainDb and pan (see resting_value).
     "volume": ("CC7 channel volume (fades; 100 = about -4 dB)", 0, 127, 100),
     "pan": ("CC10 pan (0 = left, 64 = centre, 127 = right)", 0, 127, 64),
+    # Sends and brightness rest at the track's reverbSend, chorusSend and brightness.
+    "reverb": ("CC91 reverb send (0 = dry)", 0, 127, 0),
+    "chorus": ("CC93 chorus send (0 = dry)", 0, 127, 0),
+    "brightness": ("CC74 brightness / filter cutoff (64 = as sampled)", 0, 127, 64),
 }
 
 
@@ -102,6 +107,9 @@ class Automation(ScoreModel):
     sustain: list[ControlPoint] = Field(default_factory=list)
     volume: list[ControlPoint] = Field(default_factory=list)
     pan: list[ControlPoint] = Field(default_factory=list)
+    reverb: list[ControlPoint] = Field(default_factory=list)
+    chorus: list[ControlPoint] = Field(default_factory=list)
+    brightness: list[ControlPoint] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _ordered_and_in_range(self) -> Automation:
@@ -123,6 +131,9 @@ class Automation(ScoreModel):
             "sustain": self.sustain,
             "volume": self.volume,
             "pan": self.pan,
+            "reverb": self.reverb,
+            "chorus": self.chorus,
+            "brightness": self.brightness,
         }
 
     @property
@@ -137,6 +148,9 @@ LANE_FIELDS: Final = {
     "sustain": "sustain",
     "volume": "volume",
     "pan": "pan",
+    "reverb": "reverb",
+    "chorus": "chorus",
+    "brightness": "brightness",
 }
 
 
@@ -167,6 +181,11 @@ class Track(ScoreModel):
     pan: Annotated[float, Field(ge=-1.0, le=1.0)] = 0.0
     mute: bool = False
     solo: bool = False
+    # MIDI sends: CC91 reverb and CC93 chorus (0 = dry) and CC74 brightness (64 = as
+    # sampled). The synth applies them; sampled (sfizz) tracks ignore them.
+    reverb_send: Annotated[int, Field(ge=0, le=127)] = 0
+    chorus_send: Annotated[int, Field(ge=0, le=127)] = 0
+    brightness: Annotated[int, Field(ge=0, le=127)] = 64
     role: Literal[TRACK_ROLES] | None = None  # type: ignore[valid-type]
     notes: list[Note] = Field(default_factory=list)
     automation: Automation = Field(default_factory=Automation)
@@ -179,6 +198,9 @@ class Track(ScoreModel):
         if self.release_seconds is not None and self.sampler is None:
             raise ValueError("releaseSeconds requires a sampled flute source")
         return self
+
+
+SEND_FIELDS: Final = {"reverb": "reverb_send", "chorus": "chorus_send", "brightness": "brightness"}
 
 
 class Meter(ScoreModel):

@@ -28,6 +28,7 @@ from midimcp.model.score import (
     AUTOMATION_LANES,
     LANE_FIELDS,
     SCORE_SCHEMA_VERSION,
+    SEND_FIELDS,
     Automation,
     ControlPoint,
     HarmonyEvent,
@@ -92,6 +93,9 @@ _TRACK_PROPERTIES = {
     "pan",
     "mute",
     "solo",
+    "reverb_send",
+    "chorus_send",
+    "brightness",
     "is_percussion",
     "role",
     "sampler",
@@ -423,6 +427,7 @@ class CompositionService:
             if "sampler" in values and values["sampler"] is None:
                 values.setdefault("release_seconds", None)
             updated = self._build(Track, **{**track.model_dump(), **values})
+            _refuse_sampler_sends(updated, {f for f in values if f in SEND_FIELDS.values()})
             new_instrument = values.get("instrument_id")
             allowed = brief.allowed_instrument_ids
             if (
@@ -1043,7 +1048,7 @@ class CompositionService:
         for track in score.tracks:
             lanes = {}
             for lane, points in track.automation.lanes().items():
-                if lane in ("volume", "pan", "expression") and points:
+                if lane in ("volume", "pan", "expression", *SEND_FIELDS) and points:
                     values = [p.value for p in points]
                     lanes[lane] = {"points": len(points), "min": min(values), "max": max(values)}
             pitches = [n.pitch for n in track.notes]
@@ -1059,6 +1064,9 @@ class CompositionService:
                     "panCc": pan_to_cc10(track.pan),
                     "mute": track.mute,
                     "solo": track.solo,
+                    "reverbSend": track.reverb_send,
+                    "chorusSend": track.chorus_send,
+                    "brightness": track.brightness,
                     "audible": score.audible(track),
                     "notes": len(pitches),
                     "lowest": min(pitches, default=None),
@@ -1396,6 +1404,10 @@ class CompositionService:
 
         def change(score: Score, brief: Brief) -> tuple[Score, Brief, tuple[str, ...]]:
             track = _require_track(score, track_id)
+            if lane in SEND_FIELDS and track.sampler is not None and pairs:
+                raise InvalidOperation(
+                    f"sampled track {track_id!r} ignores the {lane} lane (GM tracks only)"
+                )
             if end_tick > score.timeline.total_ticks:
                 raise InvalidRange(f"endTick {end_tick} is past totalTicks")
             automation = _replace_lane(track.automation, lane, start_tick, end_tick, pairs)
@@ -2200,3 +2212,15 @@ def _validation_message(exc: ValidationError) -> str:
         location = ".".join(str(p) for p in error["loc"])
         parts.append(f"{location}: {error['msg']}" if location else error["msg"])
     return "; ".join(parts)
+
+
+def _refuse_sampler_sends(track: Track, changed: set[str]) -> None:
+    """sfizz ignores CC91/CC93/CC74, so a sampled track cannot take a send it would drop."""
+    if track.sampler is None:
+        return
+    defaults = {"reverb_send": 0, "chorus_send": 0, "brightness": 64}
+    bad = sorted(f for f in changed if getattr(track, f) != defaults[f])
+    if bad:
+        raise InvalidOperation(
+            f"sampled track {track.id!r} ignores {', '.join(bad)} (GM tracks only)"
+        )
