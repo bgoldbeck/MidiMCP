@@ -6,6 +6,7 @@ import { copyText, flashCopyResult } from "./clipboard.js";
 import { setupTemplates } from "./templates-view.js";
 import { NoteEditor } from "./editor.js";
 import { sourceOptions, samplerBinding } from "./sampler-view.js";
+import { renderMix } from "./mix-view.js";
 
 const $ = (id) => document.getElementById(id);
 const COLORS = ["#d9a441", "#8fbf6a", "#6aa6d9", "#d97a6a", "#b48ad9", "#6ad9c4", "#d9d06a", "#d96ab0"];
@@ -382,6 +383,8 @@ async function openProject(projectId, { notice = "" } = {}) {
   renderOverview(view);
   renderTracks(view);
   renderChecks(view);
+  if (!sameSong) { $("mix-start").value = ""; $("mix-end").value = ""; }
+  loadMix("estimate").catch(() => {});
   state.editor?.setView(view);
   refreshExports().catch(() => {});
   renderSongOrganization(projectId).catch(() => {});
@@ -674,6 +677,32 @@ async function saveTrack(trackId, changes) {
   }
 }
 
+let mixRequest = 0;
+
+/** Fetch a mix snapshot for the open song and draw it; ``rendered`` runs a real render. */
+async function loadMix(mode) {
+  const view = state.view;
+  if (!view) return;
+  const request = ++mixRequest;
+  const startBar = $("mix-start").value;
+  const endBar = $("mix-end").value;
+  for (const id of ["mix-estimate", "mix-measure"]) $(id).disabled = true;
+  $("mix-status").textContent = mode === "rendered" ? "Rendering and measuring…" : "Estimating…";
+  try {
+    const snapshot = await state.api.mix(view.projectId, { mode, startBar, endBar });
+    if (request !== mixRequest || state.view?.projectId !== view.projectId) return;
+    renderMix($("mix-view"), snapshot, COLORS);
+    $("mix-status").textContent = mode === "rendered" ? "measured from a render" : "estimate";
+  } catch (error) {
+    if (request !== mixRequest) return;
+    $("mix-status").textContent = "";
+    if (mode === "rendered") showError(error);
+    else $("mix-view").replaceChildren(el("p", { class: "hint", text: `Could not estimate the mix: ${error.message}` }));
+  } finally {
+    if (request === mixRequest) for (const id of ["mix-estimate", "mix-measure"]) $(id).disabled = false;
+  }
+}
+
 function renderChecks(view) {
   const { errors, warnings } = view.validation;
   const items = [
@@ -805,6 +834,8 @@ function setupPlayer() {
   });
   player.addEventListener("error", (e) => showError(e.detail.error));
 
+  $("mix-estimate").onclick = () => loadMix("estimate").catch(showError);
+  $("mix-measure").onclick = () => loadMix("rendered").catch(showError);
   $("play").onclick = () => player.play().catch(showError);
   $("pause").onclick = () => player.pause();
   $("stop").onclick = () => player.stop();

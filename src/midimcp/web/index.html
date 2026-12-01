@@ -147,6 +147,21 @@
           </table>
         </section>
 
+        <section id="mix" class="card" aria-label="Mix">
+          <div class="section-head">
+            <h3>Mix</h3>
+            <span class="hint">where each part sits, and which parts crowd each other</span>
+          </div>
+          <div class="mix-controls">
+            <label>Bars <input id="mix-start" type="number" min="1" placeholder="all" aria-label="First bar"></label>
+            <label>to <input id="mix-end" type="number" min="1" placeholder="end" aria-label="Last bar"></label>
+            <button id="mix-estimate" class="secondary">Estimate</button>
+            <button id="mix-measure" class="secondary">Measure (render)</button>
+            <span id="mix-status" class="hint" role="status"></span>
+          </div>
+          <div id="mix-view" class="mix-view"></div>
+        </section>
+
         <section id="note-editor" class="card" aria-label="Note editor">
           <div class="section-head">
             <h3>Note editor</h3>

@@ -75,6 +75,12 @@ export class Api {
     return this.request("GET", `/api/instruments${q}`);
   }
   samplerPatches() { return this.request("GET", "/api/sampler-patches"); }
+  mix(id, { mode = "estimate", startBar, endBar } = {}) {
+    const q = new URLSearchParams({ mode });
+    if (startBar) q.set("startBar", startBar);
+    if (endBar) q.set("endBar", endBar);
+    return this.request("GET", `/api/projects/${encodeURIComponent(id)}/mix?${q}`);
+  }
   applyPerformance(id, trackId, body) {
     return this.request("POST", `/api/projects/${encodeURIComponent(id)}/tracks/${encodeURIComponent(trackId)}/performance`, body);
   }

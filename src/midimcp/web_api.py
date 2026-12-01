@@ -73,7 +73,7 @@ from midimcp.sfx.templates import list_sfx_templates
 from midimcp.soundbanks import DEFAULT_BANK_ID, SoundbankError
 from midimcp.store.errors import StoreError
 from midimcp.views import export_project as export_project_files
-from midimcp.views import list_exports, media_type, project_view
+from midimcp.views import list_exports, media_type, project_view, rendered_snapshot
 
 log = logging.getLogger(__name__)
 
@@ -755,6 +755,28 @@ def register_api(server: MCPServer, ctx: AppContext) -> None:
         if found is None:
             return _error_response(ApiError("JOB_NOT_FOUND", "no such render job", 404))
         return JSONResponse(found.to_dict())
+
+    @route("/api/projects/{project_id}/mix", ["GET"])
+    async def mix(request: Request) -> Response:
+        """mix_snapshot for the web UI: ?mode=estimate|rendered&startBar=&endBar=."""
+        project_id = request.path_params["project_id"]
+        query = request.query_params
+        mode = query.get("mode", "estimate")
+
+        def build() -> dict[str, Any]:
+            lo = hi = None
+            if query.get("startBar") or query.get("endBar"):
+                t = ctx.service.get_project(project_id).score.timeline
+                first = int(query.get("startBar") or 1)
+                last = int(query.get("endBar") or first)
+                lo, hi = bar_range(first, last, t.ppq, t.meter.numerator, t.meter.denominator)
+            if mode == "rendered":
+                return rendered_snapshot(ctx, project_id, start_tick=lo, end_tick=hi)
+            if mode != "estimate":
+                raise ValueError("mode must be estimate or rendered")
+            return ctx.service.mix_snapshot(project_id, start_tick=lo, end_tick=hi)
+
+        return await _call(build)
 
     @route("/api/projects/{project_id}/exports", ["GET", "POST"])
     async def exports(request: Request) -> Response:

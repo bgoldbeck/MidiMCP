@@ -364,3 +364,32 @@ def test_template_routes(client: TestClient) -> None:
     assert client.delete("/api/templates/tavern", headers=AUTH).status_code == 422
     assert client.delete("/api/templates/my-town", headers=AUTH).status_code == 200
     assert client.get("/api/templates/my-town", headers=AUTH).status_code == 404
+
+
+def test_mix_snapshot_estimate_and_rendered(client: TestClient) -> None:
+    whole = client.get(f"/api/projects/{PID}/mix", headers=AUTH)
+    assert whole.status_code == 200, whole.text
+    body = whole.json()
+    assert body["mode"] == "estimate"
+    assert [t["trackId"] for t in body["tracks"]] == ["flute"]
+    assert len(body["pockets"]["flute"]) == len(body["bandsHz"]) == 31
+    part = client.get(
+        f"/api/projects/{PID}/mix", params={"startBar": 2, "endBar": 2}, headers=AUTH
+    ).json()
+    assert part != body
+    assert (
+        client.get(f"/api/projects/{PID}/mix", params={"mode": "loud"}, headers=AUTH).status_code
+        == 400
+    )
+    assert (
+        client.get(f"/api/projects/{PID}/mix", params={"startBar": "x"}, headers=AUTH).status_code
+        == 400
+    )
+    assert client.get("/api/projects/nope/mix", headers=AUTH).status_code == 404
+    if not HAS_AUDIO:
+        return
+    measured = client.get(f"/api/projects/{PID}/mix", params={"mode": "rendered"}, headers=AUTH)
+    assert measured.status_code == 200, measured.text
+    data = measured.json()
+    assert data["mode"] == "rendered" and data["totals"]["integratedLufs"] > -70
+    assert data["tracks"][0]["lufs"] > -70
