@@ -18,6 +18,8 @@ from midimcp.organizer import SongOrganizer
 from midimcp.render import Renderer, RenderError, RenderResult
 from midimcp.sampler import SamplerRegistry
 from midimcp.service import CompositionService
+from midimcp.sfx.service import SfxService
+from midimcp.sfx.store import SfxStore
 from midimcp.soundbanks import SoundbankRegistry
 from midimcp.store import CommitResult, ProjectStore
 from midimcp.templates import TemplateLibrary
@@ -127,6 +129,7 @@ class AppContext:
             on_change=lambda: self.events.publish({"type": "library.organized"}),
         )
         self.jobs = RenderJobs(self.renderer, on_event=self.events.publish)
+        self.sfx = SfxService(SfxStore(self.data_dir), on_change=self.events.publish)
         self.store.add_listener(self._on_commit)
         self.store.add_delete_listener(
             lambda project_id: self.events.publish(

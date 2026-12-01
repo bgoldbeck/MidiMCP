@@ -82,6 +82,16 @@ Second change: the **composition service** (single mutation authority with locks
 | 22 | ⬜ Unity import presets + bar-quantized transitions | `feature/unity-import-and-adaptive-transitions` |
 | 23 | ⬜ Tempo map (articulation + humanization done in 25) | `feature/tempo-map-articulation-humanization` |
 
+## Phase 6 — Sound effects (owner: build before the DAW features)
+
+Plan: the "MidiMCP DAW and Sound Effects Plan" doc (2026-11-30). SFX are their own project type with a deterministic NumPy synth and templates whose `style` is `retro` or `realistic`.
+
+| # | Feature | Branch | Delivers |
+|---|---|---|---|
+| 54 | ✅ SFX engine, patches, templates, variations, MCP tools | `feature/sfx-engine-and-templates` | Layered synth (oscillators, noise, FM, envelopes, pitch sweeps, filters) with a built-in effect chain, SFX patches with immutable revisions, retro and realistic templates, seeded variations, WAV/MP3 export, MCP tools |
+| 55 | ⬜ Sound effects tab in the web UI | `feature/sfx-library-tab` | Browse, play, create from template, tweak controls, download |
+| 56 | ⬜ SFX as one-shot clips in songs | `feature/sfx-clips-in-songs` | Place a rendered SFX on an FX track (needs audio clips in the score) |
+
 ## Open decisions (owner input welcome, safe defaults used meanwhile)
 
 - Default SoundFont — needs listening test + license audit (feature 7).

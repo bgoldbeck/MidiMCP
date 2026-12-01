@@ -13,5 +13,6 @@ Distilled from the original design conversation. Authoritative for implementatio
 | [07-deployment-docker-truenas.md](07-deployment-docker-truenas.md) | **Current platform:** Docker on TrueNAS, web UI, HTTP MCP, data volume, exports, security |
 | [08-soundbanks.md](08-soundbanks.md) | Default bank license audit, candidate banks, registry rules |
 | [09-composing-playbook.md](09-composing-playbook.md) | Owner preferences, template checklist, MIDI-to-template and song-writing process, editor lessons |
+| [10-sound-effects.md](10-sound-effects.md) | Sound effect patches, NumPy synth engine, retro and realistic templates, variations, tools and routes |
 
 Build order lives in [../ROADMAP.md](../ROADMAP.md).
