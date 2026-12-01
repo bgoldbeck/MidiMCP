@@ -23,6 +23,15 @@ def _track_props(track: Track) -> dict:
     return data
 
 
+def _clips_touching(track: Track, start: int, end: int) -> set[tuple]:
+    """Audio clips that start inside the range (what they play, when, how loud)."""
+    return {
+        (c.sfx_id, c.sfx_revision, c.start_tick, c.gain_db)
+        for c in track.audio_clips
+        if start <= c.start_tick < end
+    }
+
+
 def _lanes_touching(track: Track | None, start: int, end: int) -> dict[str, list[tuple[int, int]]]:
     if track is None:
         return {}
@@ -96,6 +105,7 @@ def _lock_broken(lock: Lock, old: Track, new: Track | None) -> bool:
         _notes_touching(old, start, end) != _notes_touching(new, start, end)
         or _lanes_touching(old, start, end) != _lanes_touching(new, start, end)
         or _sustain_touching(old, start, end) != _sustain_touching(new, start, end)
+        or _clips_touching(old, start, end) != _clips_touching(new, start, end)
         or old.release_seconds != new.release_seconds
     )
 

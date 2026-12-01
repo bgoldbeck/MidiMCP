@@ -30,6 +30,7 @@ from midimcp.model.score import (
     MAX_BUSES,
     SCORE_SCHEMA_VERSION,
     SEND_FIELDS,
+    AudioClip,
     Automation,
     Bus,
     ControlPoint,
@@ -149,6 +150,9 @@ class CompositionService:
     def __init__(self, store: ProjectStore, *, samplers: SamplerRegistry | None = None) -> None:
         self.store = store
         self.samplers = samplers
+        # The sound effect store (set by the app context) so placed clips can be checked
+        # and pinned to an existing revision.
+        self.sfx: Any = None
 
     # ------------------------------------------------------------------ reads
 
@@ -1105,6 +1109,7 @@ class CompositionService:
                     "effects": [fx.type for fx in track.effects],
                     "output": track.output,
                     "sends": [send.to_json_dict() for send in track.sends],
+                    "audioClips": [clip.to_json_dict() for clip in track.audio_clips],
                     "audible": score.audible(track),
                     "notes": len(pitches),
                     "lowest": min(pitches, default=None),
@@ -1806,6 +1811,111 @@ class CompositionService:
         return self._arrange(
             project_id, expected_revision, edit, author, operation_id, "Set markers"
         )
+
+    def place_sfx(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        track_id: str,
+        sfx_id: str,
+        start_ticks: Sequence[int],
+        sfx_revision: int | None = None,
+        gain_db: float = 0.0,
+        author: Author = "agent",
+        operation_id: str | None = None,
+    ) -> tuple[OperationResult, list[str]]:
+        """Place a saved sound effect on a track as one-shot audio clips, one per start
+        tick. The clips pin ``sfx_revision`` (default: the sound's latest revision)."""
+        if self.sfx is None:
+            raise InvalidOperation("sound effects are unavailable")
+        if not start_ticks:
+            raise InvalidOperation("give at least one start tick")
+        try:
+            snap = self.sfx.load(sfx_id, sfx_revision)
+        except Exception as exc:
+            raise InvalidOperation(f"{exc}; see list_sfx") from exc
+        pinned = snap.revision
+        created: list[str] = []
+
+        def change(score: Score, brief: Brief) -> tuple[Score, Brief, tuple[str, ...]]:
+            track = _require_track(score, track_id)
+            total = score.timeline.total_ticks
+            bad = [t for t in start_ticks if not 0 <= t < total]
+            if bad:
+                raise InvalidRange(f"start ticks must be inside the song [0, {total}): {bad}")
+            new_id = arrange.clip_id_factory(score)
+            clips = [
+                self._build(
+                    AudioClip,
+                    id=new_id(),
+                    sfx_id=sfx_id,
+                    sfx_revision=pinned,
+                    start_tick=tick,
+                    gain_db=gain_db,
+                )
+                for tick in sorted(start_ticks)
+            ]
+            created[:] = [c.id for c in clips]
+            merged = sorted([*track.audio_clips, *clips], key=lambda c: (c.start_tick, c.id))
+            data = {**track.to_json_dict(), "audioClips": [c.to_json_dict() for c in merged]}
+            updated = self._build(Track, **data)
+            return _replace_track(score, updated), brief, tuple(created)
+
+        result = self._mutate(
+            project_id,
+            expected_revision,
+            change,
+            author,
+            operation_id,
+            f"Placed sound effect {sfx_id!r} r{pinned} on {track_id!r} "
+            f"({len(start_ticks)} clip(s))",
+        )
+        return result, created
+
+    def remove_sfx_clips(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        track_id: str,
+        clip_ids: Sequence[str] | None = None,
+        start_tick: int | None = None,
+        end_tick: int | None = None,
+        author: Author = "agent",
+        operation_id: str | None = None,
+    ) -> tuple[OperationResult, list[str]]:
+        """Remove audio clips by id, or every clip starting in ``[start_tick, end_tick)``."""
+        if (clip_ids is None) == (start_tick is None and end_tick is None):
+            raise InvalidOperation("give clip_ids or a tick range")
+        removed: list[str] = []
+
+        def change(score: Score, brief: Brief) -> tuple[Score, Brief, tuple[str, ...]]:
+            track = _require_track(score, track_id)
+            if clip_ids is not None:
+                unknown = sorted(set(clip_ids) - {c.id for c in track.audio_clips})
+                if unknown:
+                    raise InvalidOperation(f"track {track_id!r} has no clips {unknown}")
+                gone = set(clip_ids)
+            else:
+                lo = start_tick or 0
+                hi = score.timeline.total_ticks if end_tick is None else end_tick
+                if not 0 <= lo < hi:
+                    raise InvalidRange("range must satisfy 0 <= start < end")
+                gone = {c.id for c in track.audio_clips if lo <= c.start_tick < hi}
+            removed[:] = sorted(gone)
+            kept = [c for c in track.audio_clips if c.id not in gone]
+            return _replace_track(score, track.model_copy(update={"audio_clips": kept})), brief, ()
+
+        result = self._mutate(
+            project_id,
+            expected_revision,
+            change,
+            author,
+            operation_id,
+            f"Removed sound effect clips from {track_id!r}",
+        )
+        return result, removed
 
     def set_effects(
         self,

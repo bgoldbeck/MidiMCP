@@ -183,7 +183,28 @@ def scale_tempo(score: Score, speed: float) -> Score:
 
 
 def _needs_own_stem(track) -> bool:
-    return bool(track.effects or track.output or track.sends)
+    return bool(track.effects or track.output or track.sends or track.audio_clips)
+
+
+def _sounds(track) -> bool:
+    """The track has something to play: notes or placed sound effects."""
+    return bool(track.notes or track.audio_clips)
+
+
+def place_clips(signal: np.ndarray, clips, score: Score, speed: float, rate: int, track, audio):
+    """Add each clip's audio (``audio[(sfxId, revision)]``, float frames) at its start,
+    scaled by the track and clip gain and the track pan (balance). Grows the signal
+    when a clip rings past its end."""
+    for clip in clips:
+        sound = audio[(clip.sfx_id, clip.sfx_revision)]
+        at = tick_to_frame(clip.start_tick, score, speed, rate)
+        end = at + len(sound)
+        if end > len(signal):
+            signal = np.concatenate([signal, np.zeros((end - len(signal), 2))])
+        gain = 10 ** ((track.gain_db + clip.gain_db) / 20)
+        balance = np.array([min(1.0, 1.0 - track.pan), min(1.0, 1.0 + track.pan)])
+        signal[at:end] += sound * gain * balance
+    return signal
 
 
 def _read_float(path: Path) -> np.ndarray:
@@ -229,6 +250,9 @@ class Renderer:
         self.sfizz = sfizz or os.environ.get("MIDIMCP_SFIZZ", "sfizz_render")
         self._version: str | None = None
         self._lock = threading.Lock()
+        # Sound effect provider for audio clips (``clip_audio(sfx_id, revision)``), set by
+        # the app context; None means songs with clips cannot render.
+        self.sfx = None
 
     # ----------------------------------------------------------------- info
 
@@ -278,7 +302,9 @@ class Renderer:
         end = total if end_tick is None else end_tick
         if not 0 <= start < end <= total:
             raise RenderError(f"render range must satisfy 0 <= start < end <= {total}")
-        if score.routed or any(getattr(t, "sampler", None) or t.effects for t in score.tracks):
+        if score.routed or any(
+            getattr(t, "sampler", None) or t.effects or t.audio_clips for t in score.tracks
+        ):
             return self._render_sampled(score, speed, start, end, include_muted, tail)
         issues = sound_profile_issues(score, self.registry)
         if issues:
@@ -307,7 +333,28 @@ class Renderer:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         return f"sfizz-1.2.3:{digest}:block256:quality8:poly256:decay-tail"
 
-    def _sampled_cache_key(self, score, sources, bank_sha, speed, start, end, muted, tail):
+    def _clip_audio(self, tracks) -> tuple[dict, dict]:
+        """Pinned sound effect audio for the clips on ``tracks``: (render keys, frames)."""
+        wanted = sorted({(c.sfx_id, c.sfx_revision) for t in tracks for c in t.audio_clips})
+        if not wanted:
+            return {}, {}
+        if self.sfx is None:
+            raise RenderUnavailable("sound effects are unavailable to the song renderer")
+        keys, audio = {}, {}
+        for sfx_id, revision in wanted:
+            try:
+                key, path = self.sfx.clip_audio(sfx_id, revision)
+            except Exception as exc:
+                raise RenderBlocked(
+                    f"sound effect {sfx_id!r} revision {revision} cannot be loaded: {exc}"
+                ) from exc
+            keys[f"{sfx_id}@{revision}"] = key
+            audio[(sfx_id, revision)] = _read_float(path)
+        return keys, audio
+
+    def _sampled_cache_key(
+        self, score, sources, bank_sha, speed, start, end, muted, tail, clips=None
+    ):
         content = score.to_json_dict()
         content.pop("revision", None)
         content.pop("metadata", None)
@@ -326,14 +373,17 @@ class Renderer:
             "effects": EFFECTS_VERSION,
             "routing": "buses-sends-sidechain-1",
         }
+        if clips:
+            payload["audioClips"] = clips
         return hashlib.sha256(canonical_json_bytes(payload)).hexdigest()[:40]
 
     def _render_sampled(self, score, speed, start, end, include_muted, tail):
-        audible = [t for t in score.tracks if t.notes and (include_muted or score.audible(t))]
-        if not any(t.notes for t in audible):
+        audible = [t for t in score.tracks if _sounds(t) and (include_muted or score.audible(t))]
+        if not audible:
             raise RenderBlocked("nothing to render: no audible notes")
-        gm_tracks = [t for t in audible if not getattr(t, "sampler", None)]
-        sampled = [t for t in audible if getattr(t, "sampler", None)]
+        # Only tracks with notes need a synth; clip-only tracks start from silence.
+        gm_tracks = [t for t in audible if t.notes and not getattr(t, "sampler", None)]
+        sampled = [t for t in audible if t.notes and getattr(t, "sampler", None)]
         # GM tracks without effects or routing share one synth pass; every other track
         # gets its own stem so its chain, bus and sends hear only that track.
         dry_gm = [t for t in gm_tracks if not _needs_own_stem(t)]
@@ -347,9 +397,14 @@ class Renderer:
                 if getattr(fx, "sidechain", None)
             }
         )
-        key_tracks = [t for t in score.tracks if t.id in key_ids and t.notes]
-        sampled = [t for t in {t.id: t for t in sampled + key_tracks}.values() if t.sampler]
-        gm_tracks = gm_tracks + [t for t in key_tracks if not t.sampler and t not in gm_tracks]
+        key_tracks = [t for t in score.tracks if t.id in key_ids and _sounds(t)]
+        sampled = [
+            t for t in {t.id: t for t in sampled + key_tracks}.values() if t.sampler and t.notes
+        ]
+        gm_tracks = gm_tracks + [
+            t for t in key_tracks if t.notes and not t.sampler and t not in gm_tracks
+        ]
+        clip_keys, clip_audio = self._clip_audio(audible + key_tracks)
         patches = {}
         if sampled and self.samplers is None:
             raise RenderUnavailable("sampler registry is unavailable")
@@ -379,6 +434,7 @@ class Renderer:
             end,
             include_muted,
             with_tail,
+            clip_keys,
         )
         target = self.cache_dir / f"{key}.wav"
         clipping_path = target.with_suffix(".clipping.json")
@@ -388,17 +444,34 @@ class Renderer:
                 with tempfile.TemporaryDirectory(dir=self.cache_dir, prefix=".stems-") as work:
                     work_dir = Path(work)
                     total_ticks = score.timeline.total_ticks
+                    rate = self.profile.sample_rate
+                    clip_clipped = [0]
 
                     def raw_stem(track) -> Path:
                         path = work_dir / f"raw-{track.id}.wav"
                         if not path.exists():
                             part = score.model_copy(update={"tracks": [track]})
-                            if track.sampler:
+                            if not track.notes:
+                                frames = tick_to_frame(total_ticks, score, speed, rate)
+                                frames += round(self.profile.tail_seconds * rate)
+                                _write_float(path, np.zeros((frames, 2)), rate)
+                            elif track.sampler:
                                 self._render_sample(path, part, patches[track.id], speed)
                             else:
                                 self._render_to(
                                     path, part, Path(bank.path), speed, 0, total_ticks, True, True
                                 )
+                            if track.audio_clips:
+                                mixed = place_clips(
+                                    _read_float(path),
+                                    track.audio_clips,
+                                    score,
+                                    speed,
+                                    rate,
+                                    track,
+                                    clip_audio,
+                                )
+                                clip_clipped[0] += _write_float(path, mixed, rate)
                         return path
 
                     stems: list[Path] = []
@@ -445,7 +518,7 @@ class Renderer:
                         last += round(self.profile.tail_seconds * self.profile.sample_rate)
                     output = Path(work) / "mix.wav"
                     clipped = self._mix_stems(stems, output, first=first, frames=last - first)
-                    clipped += fx_clipped
+                    clipped += fx_clipped + clip_clipped[0]
                     clipping_path.write_text(json.dumps({"clippedSamples": clipped}))
                     os.replace(output, target)
             result = self._result(target, key, score, speed, start, end, cached=cached)

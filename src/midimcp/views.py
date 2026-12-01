@@ -201,6 +201,13 @@ def export_project(
                     "message": "Effect chains and buses are audio only; MIDI export stays dry.",
                 }
             )
+        if any(track.audio_clips for track in snap.score.tracks):
+            warnings.append(
+                {
+                    "code": "AUDIO_CLIPS_AUDIO_ONLY",
+                    "message": "Placed sound effects are audio only; MIDI export leaves them out.",
+                }
+            )
         if warnings:
             entry["warnings"] = warnings
     return entry
@@ -273,7 +280,7 @@ def rendered_snapshot(
     first = tick_to_frame(lo, score, 1.0, rate)
     bounds = [tick_to_frame(tick, score, 1.0, rate) - first for tick in [*range(lo, hi, t.ppq), hi]]
     mix = ctx.renderer.render(score, start_tick=lo, end_tick=hi, tail=False)
-    tracks = [tr for tr in score.tracks if score.audible(tr) and tr.notes]
+    tracks = [tr for tr in score.tracks if score.audible(tr) and (tr.notes or tr.audio_clips)]
     placement, pockets, energies, pans = [], {}, {}, {}
     for track in tracks:
         alone = score.model_copy(

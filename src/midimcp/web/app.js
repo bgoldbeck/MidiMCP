@@ -459,6 +459,14 @@ function renderOverview(view) {
         fill: track.mute || (view.score.tracks.some(t => t.solo) && !track.solo) ? "#5a5047" : COLORS[index % COLORS.length],
       }));
     }
+    // Placed sound effects: a flag at each clip's start (their length is the sound's own).
+    for (const clip of track.audioClips || []) {
+      const cx = x(clip.startTick);
+      const cy = y0 + laneHeight / 2;
+      const flag = svg("polygon", { class: "sfx-clip", points: `${cx},${cy - 7} ${cx + 9},${cy} ${cx},${cy + 7}`, "data-clip": clip.id });
+      flag.append(svg("title", { text: `${clip.sfxId} (revision ${clip.sfxRevision})${clip.gainDb ? ` ${clip.gainDb} dB` : ""}` }));
+      root.append(flag);
+    }
   });
   const loop = view.score.timeline.loop;
   if (loop.enabled) {

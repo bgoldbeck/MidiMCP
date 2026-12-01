@@ -306,6 +306,12 @@ class SfxService:
             "analysis": analysis,
         }
 
+    def clip_audio(self, sfx_id: str, revision: int) -> tuple[str, Path]:
+        """(render key, cached 48 kHz WAV) of one pinned revision, for songs that place it."""
+        snap = self.store.load(sfx_id, revision)
+        rendered = self._render_patch(snap.patch)
+        return self.render_key(snap.patch), self.store.render_dir / rendered["file"]
+
     def render_file(self, name: str) -> Path | None:
         if not _SAFE_FILE.match(name) or not name.endswith(".wav"):
             return None
