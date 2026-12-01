@@ -93,6 +93,10 @@ Preview WAV may be inspected by audio-capable hosts; never promise AI listening 
 - Not exposed to agents: lock/unlock, soundbank install/import/removal, deleting projects, arbitrary files.
 - Downloads: `GET /api/renders/<key>.wav`, `GET /api/projects/<id>/exports/<file>` (bearer header or `?token=`).
 
+## Sound effects (feature 54)
+
+Tools: `list_sfx_templates`, `get_sfx_template`, `create_sfx`, `list_sfx`, `get_sfx`, `list_sfx_revisions`, `update_sfx`, `update_sfx_layer`, `render_sfx`, `export_sfx`, `make_sfx_variations`; resource `midimcp://schema/sfx`. Same rules as songs: changes need `expected_revision`, revisions are immutable, renders are deterministic. Details in [10-sound-effects.md](10-sound-effects.md).
+
 ## Piano-roll edit tools (feature 41)
 
 One revision per call, with the usual `expected_revision`, lock checks and optional `operation_id`; ranges by bars or ticks, default the whole song.
