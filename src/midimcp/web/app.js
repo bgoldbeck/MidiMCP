@@ -7,6 +7,7 @@ import { setupTemplates } from "./templates-view.js";
 import { NoteEditor } from "./editor.js";
 import { sourceOptions, samplerBinding } from "./sampler-view.js";
 import { renderMix } from "./mix-view.js";
+import { setupSfx } from "./sfx-view.js";
 
 const $ = (id) => document.getElementById(id);
 const COLORS = ["#d9a441", "#8fbf6a", "#6aa6d9", "#d97a6a", "#b48ad9", "#6ad9c4", "#d9d06a", "#d96ab0"];
@@ -140,6 +141,7 @@ function onServerEvent(event) {
     if (state.view) renderSongOrganization(state.view.projectId).catch(() => {});
     return;
   }
+  if (event.type === "sfx.updated") { state.sfx?.onEvent(event); return; }
   if (event.type !== "project.updated") return;
   refreshLibrary().catch(() => {});
   const view = state.view;
@@ -936,18 +938,22 @@ async function enterApp(status) {
     button.onclick = () => createExport(button.dataset.export);
   }
   const templates = setupTemplates({ api: state.api, el, showError, instrumentName });
+  state.sfx = setupSfx({ api: state.api, el, showError, saveToComputer });
   $("tabs").hidden = false;
   const showView = (view) => {
     for (const t of document.querySelectorAll("#tabs .tab[data-view]")) t.classList.toggle("active", t.dataset.view === view);
     $("app").hidden = view !== "songs";
     $("templates-view").hidden = view !== "templates";
+    $("sfx-view").hidden = view !== "sfx";
     if (view === "templates") templates.refreshList().catch(showError);
-    history.replaceState(null, "", view === "templates" ? "#templates" : location.pathname);
+    if (view === "sfx") state.sfx.refreshList().catch(showError);
+    history.replaceState(null, "", view === "songs" ? location.pathname : `#${view}`);
   };
   for (const tab of document.querySelectorAll("#tabs .tab[data-view]")) {
     tab.onclick = () => showView(tab.dataset.view);
   }
   if (location.hash === "#templates") showView("templates");
+  if (location.hash === "#sfx") showView("sfx");
   openEvents();
   await refreshLibrary();
   const wanted = decodeURIComponent(location.hash.slice(1));

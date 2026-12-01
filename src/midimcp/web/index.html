@@ -23,6 +23,7 @@
     <nav id="tabs" class="tabs" hidden>
       <button data-view="songs" class="tab active">Songs</button>
       <button data-view="templates" class="tab">Templates</button>
+      <button data-view="sfx" class="tab">Sound effects</button>
       <a class="tab" href="help.html">Help</a>
       <a class="tab" href="setup.html">Setup</a>
     </nav>
@@ -217,6 +218,27 @@
         <p id="engine" class="hint"></p>
       </section>
 
+    </main>
+  </div>
+  <div id="sfx-view" class="layout" hidden>
+    <aside class="card library" aria-label="Sound effects">
+      <h2>Sound effects</h2>
+      <input id="sfx-search" type="search" placeholder="Search sounds" aria-label="Search sounds">
+      <div id="sfx-filters" class="chips" aria-label="Style"></div>
+      <ul id="sfx-list" class="project-list"></ul>
+    </aside>
+    <main class="workspace">
+      <section id="sfx-new" class="card" aria-label="New sound">
+        <div class="section-head"><h3>New sound from a template</h3><span class="hint">pick one, name it, create</span></div>
+        <div id="sfx-templates" class="sfx-templates"></div>
+        <div class="buttons sfx-create-row">
+          <input id="sfx-new-title" type="text" placeholder="Name" aria-label="Sound name" maxlength="120">
+          <button id="sfx-create" disabled>Create and play</button>
+          <span id="sfx-new-summary" class="hint"></span>
+        </div>
+      </section>
+      <section id="sfx-empty" class="card"><h2>Choose a sound</h2><p class="hint">Pick a saved sound on the left, or make a new one above. Your AI client can make and change sounds too (create_sfx, update_sfx).</p></section>
+      <section id="sfx-detail" class="card" aria-label="Sound" hidden></section>
     </main>
   </div>
   <div id="templates-view" class="layout" hidden>
