@@ -22,9 +22,20 @@ from midimcp.music.theory import MODES, normalize_mode, parse_note_name
 # 1.5.0 adds track solo and volume (CC7) and pan (CC10) automation lanes.
 # 1.6.0 adds a tempo map: tempo changes after the starting tempo.
 # 1.7.0 adds track reverb and chorus sends and brightness, each with a lane.
-SCORE_SCHEMA_VERSION: Final = "1.7.0"
+# 1.8.0 adds a per-track audio effect chain (``effects``), applied to the track's stem.
+SCORE_SCHEMA_VERSION: Final = "1.8.0"
 SUPPORTED_SCORE_SCHEMA_VERSIONS: Final = frozenset(
-    {"1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.5.0", "1.6.0", SCORE_SCHEMA_VERSION}
+    {
+        "1.0.0",
+        "1.1.0",
+        "1.2.0",
+        "1.3.0",
+        "1.4.0",
+        "1.5.0",
+        "1.6.0",
+        "1.7.0",
+        SCORE_SCHEMA_VERSION,
+    }
 )
 
 ID_PATTERN: Final = r"^[a-z0-9][a-z0-9_-]{0,63}$"
@@ -161,6 +172,99 @@ class SamplerBinding(ScoreModel):
     patch_sha256: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
 
+# --------------------------------------------------------------- audio effects
+# Applied in chain order to the track's own rendered stem before the mix (audio
+# renders only; MIDI export keeps the dry GM track). See ``midimcp.effects``.
+
+Db = Annotated[float, Field(ge=-24.0, le=24.0)]
+Mix = Annotated[float, Field(ge=0.0, le=1.0, description="0 = dry, 1 = all effect")]
+
+
+class EqEffect(ScoreModel):
+    type: Literal["eq"] = "eq"
+    low_cut_hz: Annotated[float, Field(ge=0.0, le=2_000.0, description="0 = off")] = 0.0
+    high_cut_hz: Annotated[float, Field(ge=0.0, le=22_000.0, description="0 = off")] = 0.0
+    low_gain_db: Db = 0.0  # shelf below lowHz
+    low_hz: Annotated[float, Field(ge=40.0, le=1_000.0)] = 200.0
+    mid_gain_db: Db = 0.0  # bell at midHz
+    mid_hz: Annotated[float, Field(ge=100.0, le=10_000.0)] = 1_000.0
+    mid_q: Annotated[float, Field(ge=0.3, le=10.0)] = 1.0
+    high_gain_db: Db = 0.0  # shelf above highHz
+    high_hz: Annotated[float, Field(ge=1_000.0, le=16_000.0)] = 5_000.0
+
+
+class CompressorEffect(ScoreModel):
+    type: Literal["compressor"] = "compressor"
+    threshold_db: Annotated[float, Field(ge=-60.0, le=0.0)] = -18.0
+    ratio: Annotated[float, Field(ge=1.0, le=20.0)] = 3.0
+    knee_db: Annotated[float, Field(ge=0.0, le=24.0)] = 6.0
+    attack_ms: Annotated[float, Field(ge=0.1, le=200.0)] = 10.0
+    release_ms: Annotated[float, Field(ge=5.0, le=2_000.0)] = 150.0
+    makeup_db: Annotated[float, Field(ge=0.0, le=24.0)] = 0.0
+
+
+class DelayEffect(ScoreModel):
+    type: Literal["delay"] = "delay"
+    time_ms: Annotated[float, Field(ge=10.0, le=2_000.0)] = 250.0
+    beats: Annotated[
+        float | None,
+        Field(gt=0.0, le=4.0, description="Echo every N quarter notes (overrides timeMs)"),
+    ] = None
+    feedback: Annotated[float, Field(ge=0.0, le=0.9)] = 0.35
+    mix: Mix = 0.25
+    ping_pong: bool = False
+
+
+class ReverbEffect(ScoreModel):
+    type: Literal["reverb"] = "reverb"
+    decay: Annotated[float, Field(ge=0.1, le=8.0, description="seconds to fall 60 dB")] = 1.8
+    damping: Annotated[float, Field(ge=0.0, le=1.0, description="1 = dark tail")] = 0.5
+    predelay_ms: Annotated[float, Field(ge=0.0, le=200.0)] = 15.0
+    mix: Mix = 0.25
+
+
+class DistortionEffect(ScoreModel):
+    type: Literal["distortion"] = "distortion"
+    drive: Annotated[float, Field(ge=0.0, le=1.0, description="tanh saturation")] = 0.4
+    mix: Mix = 1.0
+
+
+class BitcrushEffect(ScoreModel):
+    type: Literal["bitcrush"] = "bitcrush"
+    bits: Annotated[int, Field(ge=2, le=16)] = 8
+    sample_rate: Annotated[float, Field(ge=1_000.0, le=48_000.0)] = 11_025.0
+    mix: Mix = 1.0
+
+
+class FilterEffect(ScoreModel):
+    type: Literal["filter"] = "filter"
+    mode: Literal["lowpass", "highpass", "bandpass"] = "lowpass"
+    cutoff_hz: Annotated[float, Field(ge=20.0, le=20_000.0)] = 2_000.0
+    resonance: Annotated[float, Field(ge=0.5, le=10.0, description="Q; 0.707 = flat")] = 0.707
+
+
+class WidthEffect(ScoreModel):
+    type: Literal["width"] = "width"
+    amount: Annotated[
+        float,
+        Field(ge=0.0, le=2.0, description="0 = mono, 1 = unchanged, 2 = extra wide"),
+    ] = 1.4
+
+
+Effect = Annotated[
+    EqEffect
+    | CompressorEffect
+    | DelayEffect
+    | ReverbEffect
+    | DistortionEffect
+    | BitcrushEffect
+    | FilterEffect
+    | WidthEffect,
+    Field(discriminator="type"),
+]
+MAX_EFFECTS_PER_TRACK: Final = 8
+
+
 class Placement(ScoreModel):
     """A pattern stamped onto a track. ``note_ids`` are the notes it wrote, so a
     pattern edit can rewrite them; hand edits to those notes are replaced then."""
@@ -192,6 +296,7 @@ class Track(ScoreModel):
     sampler: SamplerBinding | None = None
     release_seconds: Annotated[float, Field(ge=0.0, le=2.0)] | None = None
     placements: list[Placement] = Field(default_factory=list)
+    effects: list[Effect] = Field(default_factory=list, max_length=MAX_EFFECTS_PER_TRACK)
 
     @model_validator(mode="after")
     def _release_requires_sampler(self) -> Track:

@@ -163,16 +163,27 @@ def export_project(
                     ),
                 }
             ]
-    if fmt == "midi" and any(track.sampler for track in snap.score.tracks):
-        entry["warnings"] = [
-            {
-                "code": "SAMPLER_GM_FALLBACK",
-                "message": (
-                    "MIDI uses each track's General MIDI instrument fallback; "
-                    "sampled sound is retained in WAV/MP3 exports."
-                ),
-            }
-        ]
+    if fmt == "midi":
+        warnings = []
+        if any(track.sampler for track in snap.score.tracks):
+            warnings.append(
+                {
+                    "code": "SAMPLER_GM_FALLBACK",
+                    "message": (
+                        "MIDI uses each track's General MIDI instrument fallback; "
+                        "sampled sound is retained in WAV/MP3 exports."
+                    ),
+                }
+            )
+        if any(track.effects for track in snap.score.tracks):
+            warnings.append(
+                {
+                    "code": "EFFECTS_AUDIO_ONLY",
+                    "message": "Track effect chains are audio only; MIDI export stays dry.",
+                }
+            )
+        if warnings:
+            entry["warnings"] = warnings
     return entry
 
 

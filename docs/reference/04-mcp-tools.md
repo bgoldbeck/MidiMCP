@@ -162,7 +162,7 @@ Placed notes are real notes, so playback, export and the checking tools need not
 - `set_automation` lanes `volume` (CC7, fades over a section) and `pan` (CC10, movement); they start from the track's `gainDb` and `pan`, export to MIDI and import back.
 - `get_mix` (read-only): each track's gain, pan, mute, solo, whether it is heard, note range, and its volume, pan and expression automation ranges.
 
-Stereo `width` comes with the per-track effect chain (roadmap 48): normal renders play the GM tracks in one synth pass, so there is no per-track stereo signal to widen yet. Stems export (roadmap 20) renders each track on its own.
+Stereo width is the `width` effect in a track's effect chain (feature 48).
 
 ## MIDI sends (feature 47)
 
@@ -171,6 +171,17 @@ Stereo `width` comes with the per-track effect chain (roadmap 48): normal render
 - Brightness is also sent as the SoundFont 2.01 filter-cutoff NRPN (MSB 120, LSB 8), since FluidSynth has no default CC74 mapping. Below 64 darkens every instrument; above 64 only brightens instruments whose samples are filtered.
 - Sampled (sfizz) tracks refuse these; a GM track switched to a sample with sends set gets the `SENDS_IGNORED_BY_SAMPLER` warning.
 - `get_mix` reports each track's sends and brightness and their lane ranges.
+
+## Track effect chains (feature 48)
+
+| Tool | What it does |
+|---|---|
+| `list_effect_presets` | The named chains with a sentence on what each is for and their full settings |
+| `set_effects` | Replace a track's chain with a `preset` or an explicit `effects` list (max 8, in order; `[]` clears) |
+
+Effects: `eq`, `compressor`, `delay` (ms, or `beats` synced to the starting tempo; `pingPong`), `reverb`, `distortion`, `bitcrush`, `filter` and `width` (mid/side; above 1 also adds an 11 ms Haas copy so a mono part widens). Presets: small-room, retro-hall, cathedral, vocal-gentle, punchy-drums, tight-bass, warm, bright, lo-fi, chip-crush, slapback, dotted-echo, telephone, underwater, overdrive, wide-pad.
+
+How it renders: GM tracks without effects still share one FluidSynth pass; each effected track renders as its own stem (FluidSynth or sfizz), the chain runs over it in NumPy (linear-phase FIR filters, block convolution reverb with a seeded impulse, block-level peak compressor), and the stems are summed. Renders stay byte-reproducible, and the effect code version is part of the render cache key (`midimcp.effects.EFFECTS_VERSION`). WAV, MP3, stems and browser playback carry the effects; MIDI export stays dry with an `EFFECTS_AUDIO_ONLY` warning. `get_mix` lists each track's effect types.
 
 ## Tempo map (feature 23)
 

@@ -1067,6 +1067,7 @@ class CompositionService:
                     "reverbSend": track.reverb_send,
                     "chorusSend": track.chorus_send,
                     "brightness": track.brightness,
+                    "effects": [fx.type for fx in track.effects],
                     "audible": score.audible(track),
                     "notes": len(pitches),
                     "lowest": min(pitches, default=None),
@@ -1750,6 +1751,45 @@ class CompositionService:
 
         return self._arrange(
             project_id, expected_revision, edit, author, operation_id, "Set markers"
+        )
+
+    def set_effects(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        track_id: str,
+        effects: Sequence[dict[str, Any]] | None = None,
+        preset: str | None = None,
+        author: Author = "agent",
+        operation_id: str | None = None,
+    ) -> OperationResult:
+        """Replace a track's audio effect chain: a named ``preset`` or an explicit list
+        (``[]`` clears). Effects run in order on the track's stem in audio renders."""
+        from midimcp.effects import PRESETS
+
+        if (effects is None) == (preset is None):
+            raise InvalidOperation("give either preset or effects")
+        if preset is not None:
+            if preset not in PRESETS:
+                raise InvalidOperation(f"unknown preset {preset!r}; one of {', '.join(PRESETS)}")
+            chain = PRESETS[preset][1]
+        else:
+            chain = [{_camel(k): v for k, v in raw.items()} for raw in effects or []]
+
+        def change(score: Score, brief: Brief) -> tuple[Score, Brief, tuple[str, ...]]:
+            track = _require_track(score, track_id)
+            updated = self._build(Track, **{**track.to_json_dict(), "effects": chain})
+            return _replace_track(score, updated), brief, ()
+
+        what = f"preset {preset!r}" if preset else f"{len(chain)} effect(s)"
+        return self._mutate(
+            project_id,
+            expected_revision,
+            change,
+            author,
+            operation_id,
+            f"Set {what} on track {track_id!r}",
         )
 
     def set_tempo_map(
