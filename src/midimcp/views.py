@@ -175,11 +175,11 @@ def export_project(
                     ),
                 }
             )
-        if any(track.effects for track in snap.score.tracks):
+        if snap.score.buses or any(track.effects for track in snap.score.tracks):
             warnings.append(
                 {
                     "code": "EFFECTS_AUDIO_ONLY",
-                    "message": "Track effect chains are audio only; MIDI export stays dry.",
+                    "message": "Effect chains and buses are audio only; MIDI export stays dry.",
                 }
             )
         if warnings:
