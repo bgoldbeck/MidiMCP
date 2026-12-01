@@ -130,3 +130,16 @@ Seeded and deterministic: the same song, settings and `seed` give the same notes
 | `generate_bassline` | `style` `roots`, `pulse`, `root_fifth`, `octaves` or `walking` (quarter notes through chord and scale tones, approaching the next root by step); slash chords give the bass note; each root lands near the last bass note |
 
 The three writers replace the track's notes that start in the range (`replace=false` adds instead), respect locks, refuse percussion tracks and need a chord chart. Code: `midimcp.music.generators`.
+
+## Bar and section editing (feature 44)
+
+All tracks move together with their automation, the chord chart, sections and the loop. Ranges are bars (1-based, inclusive) or a `section_id`.
+
+| Tool | What it does |
+|---|---|
+| `insert_bars` | Empty bars at `at_bar`; later music moves back; a chord or section spanning the point stretches; automation in the gap holds the value before it |
+| `delete_bars` | Cut bars or a section and close the gap; notes ringing into the cut are shortened; the automation value in force after the cut is kept |
+| `duplicate_bars` | Copy to `to_bar` (default right after the original). `insert` pushes later music back; `overwrite` replaces what is there and grows the song if needed. A whole section copied in insert mode gets a section entry (`<id>-2`, same label) |
+| `move_bars` | Move bars or a section so it starts at `to_bar`, counted before the move; the song length stays the same |
+
+Copies get new note ids. Locks are enforced: shifting locked material is refused, so unlock first or edit after the locked range. Code: `midimcp.music.arrange`.
