@@ -31,6 +31,7 @@ from typing import Final
 
 from midimcp.midi import export_midi_bytes
 from midimcp.model.score import Score
+from midimcp.music.timing import map_microseconds
 from midimcp.sampler import SamplerError, SamplerRegistry
 from midimcp.soundbanks import SoundbankRegistry, sound_profile_issues
 from midimcp.store.files import canonical_json_bytes
@@ -156,8 +157,33 @@ def pcm_sha256(path: Path) -> str:
 def tick_to_frame(tick: int, score: Score, speed: float, sample_rate: int) -> int:
     """Exact sample frame for a tick at the scaled tempo (rounded to nearest)."""
     t = score.timeline
-    seconds = Fraction(tick * t.tempo_us_per_quarter, t.ppq * 1_000_000) / Fraction(speed)
+    seconds = map_microseconds(tick, t.ppq, t.tempo_map()) / 1_000_000 / Fraction(speed)
     return int(seconds * sample_rate + Fraction(1, 2))
+
+
+def scale_tempo(score: Score, speed: float) -> Score:
+    """The score with every tempo (start and changes) scaled for playback speed."""
+    t = score.timeline
+
+    def scaled(tempo_us: int) -> int:
+        return max(1, round(tempo_us / speed))
+
+    timeline = t.model_copy(
+        update={
+            "tempo_us_per_quarter": scaled(t.tempo_us_per_quarter),
+            "tempo_changes": [
+                c.model_copy(update={"tempo_us_per_quarter": scaled(c.tempo_us_per_quarter)})
+                for c in t.tempo_changes
+            ],
+        }
+    )
+    return score.model_copy(update={"timeline": timeline})
+
+
+def _tail_ticks(seconds: float, scaled: Score) -> int:
+    """Ticks that last ``seconds`` at the tempo in force at the song end."""
+    t = scaled.timeline
+    return round(seconds * 1_000_000 * t.ppq / t.tempo_map()[-1][1])
 
 
 class Renderer:
@@ -359,23 +385,8 @@ class Renderer:
         binary = shutil.which(self.sfizz)
         if binary is None:
             raise RenderUnavailable(f"sfizz executable {self.sfizz!r} not found")
-        scaled = score.model_copy(
-            update={
-                "timeline": score.timeline.model_copy(
-                    update={
-                        "tempo_us_per_quarter": max(
-                            1, round(score.timeline.tempo_us_per_quarter / speed)
-                        )
-                    }
-                )
-            }
-        )
-        tail_ticks = round(
-            self.profile.tail_seconds
-            * 1_000_000
-            * score.timeline.ppq
-            / scaled.timeline.tempo_us_per_quarter
-        )
+        scaled = scale_tempo(score, speed)
+        tail_ticks = _tail_ticks(self.profile.tail_seconds, scaled)
         midi_path = target.with_suffix(".mid")
         midi_path.write_bytes(export_midi_bytes(scaled, include_muted=True, tail_ticks=tail_ticks))
         sfz_path = patch.path.resolve()
@@ -499,17 +510,8 @@ class Renderer:
         include_muted: bool,
         tail: bool,
     ) -> None:
-        t = score.timeline
-        scaled = score.model_copy(
-            update={
-                "timeline": t.model_copy(
-                    update={"tempo_us_per_quarter": max(1, round(t.tempo_us_per_quarter / speed))}
-                )
-            }
-        )
-        tail_ticks = round(
-            self.profile.tail_seconds * 1_000_000 * t.ppq / scaled.timeline.tempo_us_per_quarter
-        )
+        scaled = scale_tempo(score, speed)
+        tail_ticks = _tail_ticks(self.profile.tail_seconds, scaled)
         midi_bytes = export_midi_bytes(scaled, include_muted=include_muted, tail_ticks=tail_ticks)
         binary = shutil.which(self.fluidsynth)
         if binary is None:

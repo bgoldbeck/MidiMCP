@@ -14,6 +14,8 @@ Rules at the edges:
   in force there, and the curve after the edit sounds as before.
 - A chord or section that spans an insertion point is stretched across it; one
   that spans a cut is shortened.
+- Tempo changes move with the music; after a cut, the tempo in force at the end
+  of the cut carries on.
 - Pattern placements and point markers move with the music. One that starts in a
   cut, or under a paste, is removed (the placement's notes stay as plain notes);
   copied notes are plain notes, not new placements.
@@ -35,6 +37,7 @@ from midimcp.model.score import (
     Note,
     Score,
     Section,
+    TempoChange,
     Track,
 )
 
@@ -134,8 +137,12 @@ def insert_space(score: Score, at: int, length: int) -> Score:
             "end_tick": loop.end_tick + length if loop.end_tick > at else loop.end_tick,
         }
     )
+    tempo = [
+        c if c.tick < at else c.model_copy(update={"tick": c.tick + length})
+        for c in timeline.tempo_changes
+    ]
     timeline = timeline.model_copy(
-        update={"total_ticks": timeline.total_ticks + length, "loop": loop}
+        update={"total_ticks": timeline.total_ticks + length, "loop": loop, "tempo_changes": tempo}
     )
     return _with_tracks(
         score, tracks, harmony=harmony, sections=sections, timeline=timeline, markers=markers
@@ -218,7 +225,30 @@ def remove_span(score: Score, lo: int, hi: int) -> Score:
         loop = LoopRegion()
     else:
         loop = loop.model_copy(update={"start_tick": start, "end_tick": end})
-    timeline = timeline.model_copy(update={"total_ticks": total - cut, "loop": loop})
+    # The tempo in force at the end of the cut carries on from the cut point.
+    tempo_map = timeline.tempo_map()
+    after_cut = next((t for tick, t in reversed(tempo_map) if tick < hi), tempo_map[0][1])
+    changes = [c for c in timeline.tempo_changes if c.tick < lo]
+    before = changes[-1].tempo_us_per_quarter if changes else timeline.tempo_us_per_quarter
+    start_tempo = timeline.tempo_us_per_quarter
+    if after_cut != before and not any(c.tick == hi for c in timeline.tempo_changes):
+        if lo == 0:
+            start_tempo = after_cut
+        else:
+            changes.append(TempoChange(tick=lo, tempo_us_per_quarter=after_cut))
+    changes += [
+        c.model_copy(update={"tick": c.tick - cut}) for c in timeline.tempo_changes if c.tick >= hi
+    ]
+    if changes and changes[0].tick == 0:  # the cut started the song: its tempo now opens it
+        start_tempo = changes.pop(0).tempo_us_per_quarter
+    timeline = timeline.model_copy(
+        update={
+            "total_ticks": total - cut,
+            "loop": loop,
+            "tempo_changes": changes,
+            "tempo_us_per_quarter": start_tempo,
+        }
+    )
     return _with_tracks(
         score, tracks, harmony=harmony, sections=sections, timeline=timeline, markers=markers
     )

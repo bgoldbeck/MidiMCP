@@ -163,3 +163,7 @@ Placed notes are real notes, so playback, export and the checking tools need not
 - `get_mix` (read-only): each track's gain, pan, mute, solo, whether it is heard, note range, and its volume, pan and expression automation ranges.
 
 Stereo `width` waits for per-track stems (roadmap 20): the GM tracks render in one synth pass, so there is no per-track stereo signal to widen yet.
+
+## Tempo map (feature 23)
+
+`set_tempo_map` replaces the tempo changes: points by `bar` or `tick` with `bpm`; `rampToNext` glides in a straight line (in BPM) to the next point, stored as steps every beat (`resolution_ticks`). A point at bar 1 sets the starting tempo. Durations, renders, browser playback and MIDI export (`set_tempo` events, imported back) follow the map, and bar editing moves it with the music. Meter changes are not supported yet.

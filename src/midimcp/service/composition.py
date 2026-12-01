@@ -42,6 +42,7 @@ from midimcp.model.score import (
     Score,
     Section,
     SoundProfile,
+    TempoChange,
     Timeline,
     Track,
     is_valid_identifier,
@@ -1737,6 +1738,67 @@ class CompositionService:
 
         return self._arrange(
             project_id, expected_revision, edit, author, operation_id, "Set markers"
+        )
+
+    def set_tempo_map(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        points: Sequence[dict[str, Any]],
+        resolution_ticks: int | None = None,
+        author: Author = "agent",
+        operation_id: str | None = None,
+    ) -> OperationResult:
+        """Replace the tempo map. Each point is ``{tick, bpm, rampToNext}``.
+
+        A point at tick 0 sets the starting tempo (otherwise it is kept). With
+        ``rampToNext`` the tempo glides in a straight line (in BPM) to the next
+        point, stored as steps every ``resolution_ticks`` (default one beat).
+        An empty list removes every tempo change.
+        """
+
+        def edit(score: Score, _new: arrange.NewId) -> Score:
+            t = score.timeline
+            step = resolution_ticks or t.ppq * 4 // t.meter.denominator
+            if step < 1:
+                raise InvalidOperation("resolution_ticks must be positive")
+            parsed = []
+            for raw in points:
+                tick, bpm = raw.get("tick"), raw.get("bpm")
+                if (
+                    not isinstance(tick, int)
+                    or isinstance(tick, bool)
+                    or not 0 <= tick < t.total_ticks
+                ):
+                    raise InvalidRange(f"tempo point tick must be 0-{t.total_ticks - 1}")
+                if not isinstance(bpm, int | float) or not 10 <= bpm <= 600:
+                    raise InvalidOperation("bpm must be 10-600")
+                parsed.append((tick, float(bpm), bool(raw.get("rampToNext", False))))
+            parsed.sort(key=lambda p: p[0])
+            if len({p[0] for p in parsed}) != len(parsed):
+                raise InvalidOperation("two tempo points share a tick")
+            if parsed and parsed[-1][2]:
+                raise InvalidOperation("the last tempo point has no next point to ramp to")
+            steps: dict[int, int] = {}
+            for i, (tick, bpm, ramp) in enumerate(parsed):
+                steps[tick] = bpm_to_tempo_us(bpm)
+                if ramp:
+                    end_tick, end_bpm, _ = parsed[i + 1]
+                    for at in range(tick + step, end_tick, step):
+                        share = (at - tick) / (end_tick - tick)
+                        steps[at] = bpm_to_tempo_us(bpm + (end_bpm - bpm) * share)
+            start = steps.pop(0, t.tempo_us_per_quarter)
+            changes, current = [], start
+            for tick in sorted(steps):
+                if steps[tick] != current:
+                    changes.append(TempoChange(tick=tick, tempo_us_per_quarter=steps[tick]))
+                    current = steps[tick]
+            timeline = _with(t, tempo_us_per_quarter=start, tempo_changes=changes)
+            return _with(score, timeline=timeline)
+
+        return self._arrange(
+            project_id, expected_revision, edit, author, operation_id, "Set the tempo map"
         )
 
     def set_arrangement(

@@ -76,3 +76,50 @@ def seconds_to_ticks(seconds: float, ppq: int, tempo_us: int) -> int:
     """Nearest tick for a wall-clock offset at normal speed."""
     exact = Fraction(seconds) * 1_000_000 * ppq / tempo_us
     return int(exact + Fraction(1, 2))
+
+
+# ------------------------------------------------------------- tempo maps
+#
+# A tempo map is a list of (tick, tempo_us) steps sorted by tick, starting at tick 0.
+# Each tempo holds until the next step. Ramps are stored as dense steps.
+
+TempoMap = list[tuple[int, int]]
+
+
+def tempo_at(tick: int, tempo_map: TempoMap) -> int:
+    """The tempo in force at ``tick``."""
+    current = tempo_map[0][1]
+    for start, tempo in tempo_map:
+        if start > tick:
+            break
+        current = tempo
+    return current
+
+
+def map_microseconds(tick: int, ppq: int, tempo_map: TempoMap) -> Fraction:
+    """Exact microseconds from tick 0 to ``tick`` through every tempo step."""
+    total = Fraction(0)
+    for i, (start, tempo) in enumerate(tempo_map):
+        if start >= tick:
+            break
+        end = tempo_map[i + 1][0] if i + 1 < len(tempo_map) else tick
+        total += Fraction((min(end, tick) - start) * tempo, ppq)
+    return total
+
+
+def map_seconds(tick: int, ppq: int, tempo_map: TempoMap, speed: float = 1.0) -> float:
+    if speed <= 0:
+        raise ValueError("speed must be positive")
+    return float(map_microseconds(tick, ppq, tempo_map) / Fraction(speed) / 1_000_000)
+
+
+def map_seconds_to_ticks(seconds: float, ppq: int, tempo_map: TempoMap) -> int:
+    """Nearest tick for a wall-clock offset at normal speed."""
+    remaining = Fraction(seconds) * 1_000_000
+    for i, (start, tempo) in enumerate(tempo_map):
+        end = tempo_map[i + 1][0] if i + 1 < len(tempo_map) else None
+        span = Fraction((end - start) * tempo, ppq) if end is not None else None
+        if span is None or remaining < span:
+            return start + int(remaining * ppq / tempo + Fraction(1, 2))
+        remaining -= span
+    return tempo_map[-1][0]

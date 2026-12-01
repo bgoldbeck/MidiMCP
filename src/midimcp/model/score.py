@@ -1,4 +1,4 @@
-"""Canonical score document (schema 1.5.0; earlier 1.x documents load unchanged).
+"""Canonical score document (schema 1.6.0; earlier 1.x documents load unchanged).
 
 The score is the project's source of truth. Field names serialize as camelCase
 to match ``docs/reference/03-score-format.md``. Models enforce per-field
@@ -20,9 +20,10 @@ from midimcp.music.theory import MODES, normalize_mode, parse_note_name
 # 1.3.0 adds sustain automation and a sampled-track release override.
 # 1.4.0 adds reusable note patterns, their placements on tracks, and point markers.
 # 1.5.0 adds track solo and volume (CC7) and pan (CC10) automation lanes.
-SCORE_SCHEMA_VERSION: Final = "1.5.0"
+# 1.6.0 adds a tempo map: tempo changes after the starting tempo.
+SCORE_SCHEMA_VERSION: Final = "1.6.0"
 SUPPORTED_SCORE_SCHEMA_VERSIONS: Final = frozenset(
-    {"1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0", SCORE_SCHEMA_VERSION}
+    {"1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0", "1.5.0", SCORE_SCHEMA_VERSION}
 )
 
 ID_PATTERN: Final = r"^[a-z0-9][a-z0-9_-]{0,63}$"
@@ -191,12 +192,38 @@ class LoopRegion(ScoreModel):
     end_tick: NonNegativeTick = 0
 
 
+TempoUs = Annotated[int, Field(ge=100_000, le=6_000_000)]
+
+
+class TempoChange(ScoreModel):
+    """A new tempo from ``tick`` on (a step; ramps are stored as dense steps)."""
+
+    tick: PositiveTick
+    tempo_us_per_quarter: TempoUs
+
+
 class Timeline(ScoreModel):
     ppq: Annotated[int, Field(ge=24, le=15360)] = 960
-    tempo_us_per_quarter: Annotated[int, Field(ge=100_000, le=6_000_000)]
+    tempo_us_per_quarter: TempoUs  # the starting tempo
     meter: Meter
     total_ticks: PositiveTick
     loop: LoopRegion = Field(default_factory=LoopRegion)
+    tempo_changes: Annotated[list[TempoChange], Field(max_length=4000)] = Field(
+        default_factory=list
+    )
+
+    @model_validator(mode="after")
+    def _tempo_changes_ordered(self) -> Timeline:
+        for a, b in itertools.pairwise(self.tempo_changes):
+            if b.tick <= a.tick:
+                raise ValueError("tempo changes must have strictly increasing ticks")
+        return self
+
+    def tempo_map(self) -> list[tuple[int, int]]:
+        """(tick, tempo_us) steps from tick 0, for :mod:`midimcp.music.timing`."""
+        return [(0, self.tempo_us_per_quarter)] + [
+            (c.tick, c.tempo_us_per_quarter) for c in self.tempo_changes
+        ]
 
 
 class Tonality(ScoreModel):

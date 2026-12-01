@@ -77,10 +77,10 @@ Second change: the **composition service** (single mutation authority with locks
 
 | # | Feature | Branch |
 |---|---|---|
-| 20 | ⬜ Instrument stems export | `feature/instrument-stem-export` |
+| 20 | ⬜ Instrument stems export (also unlocks per-track stereo width, moved here from 46) | `feature/instrument-stem-export` |
 | 21 | ⬜ Linked mood variations (day / night / danger) | `feature/linked-mood-variations` |
 | 22 | ⬜ Unity import presets + bar-quantized transitions | `feature/unity-import-and-adaptive-transitions` |
-| 23 | 🟨 Tempo map (articulation + humanization done in 25) | `feature/tempo-map-articulation-humanization` |
+| 23 | ✅ Tempo map (articulation + humanization done in 25): schema 1.6.0 `tempoChanges`, `set_tempo_map` with ramps; renders, playback and MIDI follow it; meter changes not yet | `feature/tempo-map` |
 
 ## Phase 6 — Sound effects (owner: build before the DAW features)
 

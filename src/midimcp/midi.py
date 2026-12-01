@@ -44,6 +44,7 @@ from midimcp.model.score import (
     Score,
     Section,
     SoundProfile,
+    TempoChange,
     Timeline,
     Tonality,
     Track,
@@ -144,13 +145,20 @@ def score_to_midi(
         ),
         (0, mido.MetaMessage("key_signature", key=midi_key_name(score))),
     ]
-    labels = [
-        (section.start_tick, 0, section.id, mido.MetaMessage("marker", text=section.label))
-        for section in score.sections
-    ] + [
-        (marker.tick, 1, marker.id, mido.MetaMessage("cue_marker", text=marker.label))
-        for marker in score.markers
-    ]
+    labels = (
+        [
+            (change.tick, -1, "", mido.MetaMessage("set_tempo", tempo=change.tempo_us_per_quarter))
+            for change in timeline.tempo_changes
+        ]
+        + [
+            (section.start_tick, 0, section.id, mido.MetaMessage("marker", text=section.label))
+            for section in score.sections
+        ]
+        + [
+            (marker.tick, 1, marker.id, mido.MetaMessage("cue_marker", text=marker.label))
+            for marker in score.markers
+        ]
+    )
     for tick, _kind, _id, message in sorted(labels, key=lambda x: x[:3]):
         conductor.append((tick, message))
     conductor.append((end, mido.MetaMessage("end_of_track")))
@@ -276,10 +284,9 @@ def import_midi_bytes(
 ) -> Score:
     """Build a score from a Standard MIDI File (Type 0 or 1).
 
-    Uses the first tempo, time signature and key signature found. Notes are
-    paired note-on/note-off per channel and pitch in FIFO order. Track IDs and
-    note IDs are generated (``track-1``, ``n1`` ...). Tempo changes after the
-    first are not supported yet and raise MidiImportError.
+    Reads the tempo map (every set_tempo) and the first time signature and key
+    signature found. Notes are paired note-on/note-off per channel and pitch in
+    FIFO order. Track IDs and note IDs are generated (``track-1``, ``n1`` ...).
     """
     try:
         midi = mido.MidiFile(file=io.BytesIO(data))
@@ -288,7 +295,7 @@ def import_midi_bytes(
     if midi.type == 2:
         raise MidiImportError("MIDI type 2 files are not supported")
 
-    tempo: int | None = None
+    tempo_events: list[tuple[int, int]] = []
     meter = (4, 4)
     key_name: str | None = None
     song_title = title
@@ -310,10 +317,7 @@ def import_midi_bytes(
             last_tick = max(last_tick, tick)
             kind = message.type
             if kind == "set_tempo":
-                if tempo is None:
-                    tempo = message.tempo
-                elif message.tempo != tempo:
-                    raise MidiImportError("tempo changes are not supported yet")
+                tempo_events.append((tick, message.tempo))
             elif kind == "time_signature" and tick == 0:
                 meter = (message.numerator, message.denominator)
             elif kind == "key_signature" and key_name is None:
@@ -364,7 +368,7 @@ def import_midi_bytes(
             )
             built.append((channel_state, notes, curves.get(channel, {})))
 
-    tempo = tempo or bpm_to_tempo_us(120)
+    tempo, tempo_changes = _tempo_map_from_events(tempo_events)
     numerator, denominator = meter
     if denominator not in (1, 2, 4, 8, 16, 32):
         raise MidiImportError(f"unsupported time signature {numerator}/{denominator}")
@@ -430,6 +434,11 @@ def import_midi_bytes(
         timeline=Timeline(
             ppq=midi.ticks_per_beat,
             tempo_us_per_quarter=tempo,
+            tempo_changes=[
+                TempoChange(tick=tick, tempo_us_per_quarter=value)
+                for tick, value in tempo_changes
+                if tick < total
+            ],
             meter=Meter(numerator=numerator, denominator=denominator),
             total_ticks=total,
             loop=LoopRegion(enabled=False),
@@ -444,6 +453,20 @@ def import_midi_bytes(
             if tick < total
         ],
     )
+
+
+def _tempo_map_from_events(events: list[tuple[int, int]]) -> tuple[int, list[tuple[int, int]]]:
+    """Starting tempo and later changes. MIDI plays 120 BPM until the first set_tempo."""
+    by_tick: dict[int, int] = {}
+    for tick, tempo in sorted(events, key=lambda e: e[0]):
+        by_tick[tick] = min(6_000_000, max(100_000, tempo))
+    start = by_tick.pop(0, bpm_to_tempo_us(120))
+    changes, current = [], start
+    for tick in sorted(by_tick):
+        if by_tick[tick] != current:
+            changes.append((tick, by_tick[tick]))
+            current = by_tick[tick]
+    return start, changes
 
 
 def _automation_from_curves(
