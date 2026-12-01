@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 from midimcp.encode import DEFAULT_MP3_BITRATE, MP3_BITRATES, encode_mp3
 from midimcp.midi import export_midi_bytes
 from midimcp.model.score import Score
-from midimcp.music.timing import tempo_us_to_bpm, ticks_per_bar, ticks_to_seconds
+from midimcp.music.timing import map_seconds, tempo_us_to_bpm, ticks_per_bar
 from midimcp.sampler import SamplerError
 from midimcp.soundbanks import sound_profile_issues
 from midimcp.validation import Issue, Severity, validate_score
@@ -38,7 +38,15 @@ def timing(score: Score) -> dict[str, Any]:
         "tempoUsPerQuarter": t.tempo_us_per_quarter,
         "quarterNoteBpm": round(tempo_us_to_bpm(t.tempo_us_per_quarter), 3),
         "meter": f"{t.meter.numerator}/{t.meter.denominator}",
-        "durationSeconds": round(ticks_to_seconds(t.total_ticks, t.ppq, t.tempo_us_per_quarter), 3),
+        "durationSeconds": round(map_seconds(t.total_ticks, t.ppq, t.tempo_map()), 3),
+        "tempoMap": [
+            {
+                "tick": tick,
+                "tempoUsPerQuarter": tempo,
+                "quarterNoteBpm": round(tempo_us_to_bpm(tempo), 3),
+            }
+            for tick, tempo in t.tempo_map()
+        ],
     }
 
 

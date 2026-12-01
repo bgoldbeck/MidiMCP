@@ -8,22 +8,35 @@ export class TimeMap {
   /** @param timing project timing from the API; @param speed 1.0 = normal */
   constructor(timing, speed = 1) {
     this.ppq = timing.ppq;
-    this.tempoUs = timing.tempoUsPerQuarter;
+    // Tempo steps [tick, microseconds per quarter], starting at tick 0.
+    const map = timing.tempoMap || [{ tick: 0, tempoUsPerQuarter: timing.tempoUsPerQuarter }];
+    this.tempoMap = map.map(p => [p.tick, p.tempoUsPerQuarter]);
     this.ticksPerBar = timing.ticksPerBar;
     this.totalTicks = timing.totalTicks;
     this.speed = speed;
   }
 
-  secondsPerTick() {
-    return this.tempoUs / 1e6 / this.ppq / this.speed;
-  }
-
   tickToSeconds(tick) {
-    return tick * this.secondsPerTick();
+    let us = 0;
+    for (let i = 0; i < this.tempoMap.length; i++) {
+      const [start, tempo] = this.tempoMap[i];
+      if (start >= tick) break;
+      const next = i + 1 < this.tempoMap.length ? this.tempoMap[i + 1][0] : tick;
+      us += (Math.min(next, tick) - start) * tempo / this.ppq;
+    }
+    return us / 1e6 / this.speed;
   }
 
   secondsToTick(seconds) {
-    return Math.max(0, Math.round(seconds / this.secondsPerTick()));
+    let remaining = Math.max(0, seconds) * this.speed * 1e6;
+    for (let i = 0; i < this.tempoMap.length; i++) {
+      const [start, tempo] = this.tempoMap[i];
+      const next = i + 1 < this.tempoMap.length ? this.tempoMap[i + 1][0] : Infinity;
+      const span = (next - start) * tempo / this.ppq;
+      if (remaining < span) return Math.max(0, Math.round(start + remaining * this.ppq / tempo));
+      remaining -= span;
+    }
+    return this.totalTicks;
   }
 
   barToTick(bar) {

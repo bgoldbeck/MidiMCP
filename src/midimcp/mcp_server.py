@@ -116,6 +116,15 @@ class MarkerIn(BaseModel):
     label: str = Field(description="Shown in the editor and written as a MIDI cue point")
 
 
+class TempoPointIn(BaseModel):
+    bar: int | None = Field(default=None, ge=1, description="1-based bar (or give tick)")
+    tick: int | None = Field(default=None, ge=0)
+    bpm: float = Field(ge=10, le=600, description="Quarter-note beats per minute")
+    rampToNext: bool = Field(
+        default=False, description="Glide to the next point's tempo (ritardando/accelerando)"
+    )
+
+
 class HarmonyIn(BaseModel):
     startTick: int
     durationTicks: int
@@ -1339,6 +1348,43 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
             project_id,
             expected_revision=expected_revision,
             markers=[m.model_dump() for m in markers],
+            operation_id=operation_id,
+        ).to_dict()
+
+    @server.tool()
+    @_tool_errors
+    def set_tempo_map(
+        project_id: str,
+        expected_revision: int,
+        points: Annotated[
+            list[TempoPointIn],
+            Field(description="The whole map; a point at bar 1 sets the starting tempo"),
+        ],
+        resolution_ticks: Annotated[
+            int | None, Field(ge=10, description="Ramp step; default one beat")
+        ] = None,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Set tempo changes: a slower bridge, a faster battle phase, a ritardando into the
+        last bar (a point with rampToNext, then the target tempo). Renders, playback,
+        durations and MIDI export follow the map; bar editing moves it with the music.
+        An empty list keeps the starting tempo and removes the changes."""
+        score = service.get_project(project_id).score
+        converted = []
+        for point in points:
+            if (point.bar is None) == (point.tick is None):
+                raise ToolError(
+                    json.dumps(
+                        {"code": "INVALID_RANGE", "message": "give bar or tick for each point"}
+                    )
+                )
+            tick = point.tick if point.tick is not None else _bar_tick(score, point.bar)
+            converted.append({"tick": tick, "bpm": point.bpm, "rampToNext": point.rampToNext})
+        return service.set_tempo_map(
+            project_id,
+            expected_revision=expected_revision,
+            points=converted,
+            resolution_ticks=resolution_ticks,
             operation_id=operation_id,
         ).to_dict()
 

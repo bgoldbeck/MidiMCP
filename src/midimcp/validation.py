@@ -31,7 +31,7 @@ from midimcp.instruments import (
 from midimcp.model.brief import Brief
 from midimcp.model.score import Note, Score, Track
 from midimcp.music.theory import scale_pitch_classes
-from midimcp.music.timing import ticks_per_bar, ticks_to_seconds
+from midimcp.music.timing import map_seconds, ticks_per_bar
 
 MAX_TRACKS: Final = 12
 MAX_NOTES: Final = 20_000
@@ -140,7 +140,7 @@ def _bar_ticks(score: Score) -> int:
 
 def _duration_seconds(score: Score) -> float:
     t = score.timeline
-    return ticks_to_seconds(t.total_ticks, t.ppq, t.tempo_us_per_quarter)
+    return map_seconds(t.total_ticks, t.ppq, t.tempo_map())
 
 
 def _all_notes(score: Score) -> Iterator[tuple[Track, Note]]:
@@ -594,7 +594,6 @@ def _melody_track(score: Score) -> Track | None:
 def _check_musicality(score: Score) -> list[Issue]:
     issues: list[Issue] = []
     t = score.timeline
-    seconds_per_tick = t.tempo_us_per_quarter / 1e6 / t.ppq
     for track in score.tracks:
         if not track.notes or track.is_percussion:
             continue
@@ -613,7 +612,7 @@ def _check_musicality(score: Score) -> list[Issue]:
                     )
                 )
         if instrument_family(track.instrument_id) in {"wind", "brass"}:
-            issues += _check_breath(track, t.ppq, seconds_per_tick)
+            issues += _check_breath(track, t.ppq, t.tempo_map())
         velocities = {n.velocity for n in track.notes}
         if len(track.notes) >= 16 and len(velocities) == 1:
             issues.append(
@@ -630,7 +629,7 @@ def _check_musicality(score: Score) -> list[Issue]:
     return issues
 
 
-def _check_breath(track: Track, ppq: int, seconds_per_tick: float) -> list[Issue]:
+def _check_breath(track: Track, ppq: int, tempo_map: list[tuple[int, int]]) -> list[Issue]:
     notes = sorted(track.notes, key=lambda n: (n.start_tick, n.id))
     gap = ppq // 8  # anything shorter than a 32nd note is not a breath
     phrase_start, phrase_end = notes[0].start_tick, notes[0].end_tick
@@ -638,7 +637,7 @@ def _check_breath(track: Track, ppq: int, seconds_per_tick: float) -> list[Issue
         if note is not None and note.start_tick - phrase_end <= gap:
             phrase_end = max(phrase_end, note.end_tick)
             continue
-        length = (phrase_end - phrase_start) * seconds_per_tick
+        length = map_seconds(phrase_end, ppq, tempo_map) - map_seconds(phrase_start, ppq, tempo_map)
         if length > BREATH_SECONDS:
             return [
                 _warning(
