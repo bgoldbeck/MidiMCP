@@ -80,7 +80,7 @@ Second change: the **composition service** (single mutation authority with locks
 | 20 | ⬜ Instrument stems export | `feature/instrument-stem-export` |
 | 21 | ⬜ Linked mood variations (day / night / danger) | `feature/linked-mood-variations` |
 | 22 | ⬜ Unity import presets + bar-quantized transitions | `feature/unity-import-and-adaptive-transitions` |
-| 23 | ⬜ Tempo map (articulation + humanization done in 25) | `feature/tempo-map-articulation-humanization` |
+| 23 | 🟨 Tempo map (articulation + humanization done in 25) | `feature/tempo-map-articulation-humanization` |
 
 ## Phase 6 — Sound effects (owner: build before the DAW features)
 
