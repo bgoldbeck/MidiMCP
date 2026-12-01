@@ -32,6 +32,7 @@ from midimcp.music.expression import ExpressionSettings, HumanizeSettings
 from midimcp.music.theory import TheoryError
 from midimcp.music.timing import bar_range
 from midimcp.render import RenderError
+from midimcp.sfx.mcp_tools import SFX_INSTRUCTIONS, register_sfx_tools, sfx_schema_hints
 from midimcp.soundbanks import DEFAULT_BANK_ID, SoundbankError
 from midimcp.store.errors import StoreError
 from midimcp.templates import section_plans
@@ -162,7 +163,7 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
         name="midimcp",
         title="MidiMCP Retro Composer",
         version=__version__,
-        instructions=INSTRUCTIONS,
+        instructions=INSTRUCTIONS + "\n" + SFX_INSTRUCTIONS,
     )
     service = ctx.service
 
@@ -1164,8 +1165,10 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
             ctx, project_id, format, revision=revision, speed=speed, bitrate=bitrate
         )
 
+    register_sfx_tools(server, ctx, _tool_errors)
+
     # Advertise portable schemas so Gemini-based clients (Antigravity) accept every tool.
     brief = portable_schema(Brief.model_json_schema(by_alias=True))["properties"]
     editable = {k: v for k, v in brief.items() if k not in {"locks", "schemaVersion"}}
-    make_tools_portable(server, {"update_brief": {"changes": editable}})
+    make_tools_portable(server, {"update_brief": {"changes": editable}, **sfx_schema_hints()})
     return server
