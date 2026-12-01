@@ -986,6 +986,69 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
 
     @server.tool()
     @_tool_errors
+    def snap_to_scale(
+        project_id: str,
+        expected_revision: int,
+        track_id: str,
+        target: Annotated[
+            Literal["scale", "chord"],
+            Field(description="scale = the song's key and mode; chord = the chord sounding"),
+        ] = "scale",
+        min_duration_ticks: Annotated[
+            int,
+            Field(ge=0, description="Leave shorter notes alone (240 keeps quick passing tones)"),
+        ] = 0,
+        prefer: Annotated[
+            Literal["down", "up"], Field(description="Direction when two pitches are equally near")
+        ] = "down",
+        start_bar: RangeStartBar = None,
+        end_bar: RangeEndBar = None,
+        start_tick: int | None = None,
+        end_tick: int | None = None,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Move wrong notes to the nearest pitch in the key, or in the chord that is sounding,
+        and list each move. Run check_against_chords first to see what is wrong; snap only
+        what should change (for example target chord with min_duration_ticks 480 for held
+        notes)."""
+        lo, hi = _optional_range(project_id, start_bar, end_bar, start_tick, end_tick)
+        result, moved = service.snap_to_scale(
+            project_id,
+            expected_revision=expected_revision,
+            track_id=track_id,
+            target=target,
+            min_duration_ticks=min_duration_ticks,
+            prefer=prefer,
+            start_tick=lo,
+            end_tick=hi,
+            author="agent",
+            operation_id=operation_id,
+        )
+        return {**result.to_dict(), "moved": moved[:200], "movedCount": len(moved)}
+
+    @server.tool()
+    @_tool_errors
+    def check_against_chords(
+        project_id: str,
+        track_ids: Annotated[
+            list[str] | None, Field(description="Tracks to check; omit = every pitched track")
+        ] = None,
+        start_bar: RangeStartBar = None,
+        end_bar: RangeEndBar = None,
+        start_tick: int | None = None,
+        end_tick: int | None = None,
+        revision: int | None = None,
+    ) -> dict[str, Any]:
+        """In key is not enough: list notes held on a beat outside the chord (NON_CHORD_TONE)
+        and parts grinding a semitone against each other (VOICE_CLASH), with bar, beat and
+        severity, plus each track's share of chord tones. Read-only."""
+        lo, hi = _optional_range(project_id, start_bar, end_bar, start_tick, end_tick)
+        return service.check_against_chords(
+            project_id, track_ids=track_ids, start_tick=lo, end_tick=hi, revision=revision
+        )
+
+    @server.tool()
+    @_tool_errors
     def shape_expression(
         project_id: str,
         expected_revision: int,
