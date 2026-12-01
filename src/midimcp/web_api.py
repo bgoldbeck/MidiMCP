@@ -32,7 +32,7 @@ Routes::
     POST  /api/projects/{id}/render             {revision?, speed?, startBar?, endBar?, startTick?, endTick?, loop?}
     GET   /api/jobs/{jobId}
     GET   /api/projects/{id}/exports
-    POST  /api/projects/{id}/exports            {format: midi|wav|mp3|json, revision?, speed?, bitrate?}
+    POST  /api/projects/{id}/exports            {format: midi|wav|mp3|json|stems, revision?, speed?, bitrate?}
     GET   /api/projects/{id}/exports/{file}     (download)
     GET   /api/renders/{file}                   (download)
     GET   /api/sfx-templates?style=&category=

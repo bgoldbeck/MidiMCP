@@ -162,8 +162,12 @@ Placed notes are real notes, so playback, export and the checking tools need not
 - `set_automation` lanes `volume` (CC7, fades over a section) and `pan` (CC10, movement); they start from the track's `gainDb` and `pan`, export to MIDI and import back.
 - `get_mix` (read-only): each track's gain, pan, mute, solo, whether it is heard, note range, and its volume, pan and expression automation ranges.
 
-Stereo `width` waits for per-track stems (roadmap 20): the GM tracks render in one synth pass, so there is no per-track stereo signal to widen yet.
+Stereo `width` comes with the per-track effect chain (roadmap 48): normal renders play the GM tracks in one synth pass, so there is no per-track stereo signal to widen yet. Stems export (roadmap 20) renders each track on its own.
 
 ## Tempo map (feature 23)
 
 `set_tempo_map` replaces the tempo changes: points by `bar` or `tick` with `bpm`; `rampToNext` glides in a straight line (in BPM) to the next point, stored as steps every beat (`resolution_ticks`). A point at bar 1 sets the starting tempo. Durations, renders, browser playback and MIDI export (`set_tempo` events, imported back) follow the map, and bar editing moves it with the music. Meter changes are not supported yet.
+
+## Stems export (feature 20)
+
+`export_project` with `format="stems"` writes a zip with one full-length WAV per unmuted track that has notes (`01-flute.wav`, ...), rendered with the same settings as the mix, so the stems add up to the mixed WAV. The result lists each stem with its track and clipped-sample count. The web UI has a **Stems** download button. Reproducible: the same revision gives the same zip bytes.

@@ -716,7 +716,7 @@ async function deleteSong() {
 
 // ------------------------------------------------------------------ exports
 
-const FORMAT_LABELS = { mp3: "MP3", wav: "WAV", midi: "MIDI", json: "Project JSON" };
+const FORMAT_LABELS = { mp3: "MP3", wav: "WAV", midi: "MIDI", json: "Project JSON", stems: "stems" };
 
 async function refreshExports() {
   const { exports } = await state.api.exports(state.view.projectId);
@@ -744,7 +744,7 @@ function saveToComputer(result) {
 async function createExport(format, { bitrate, statusId = "export-status" } = {}) {
   const status = $(statusId);
   const label = FORMAT_LABELS[format] || format;
-  status.textContent = format === "wav" || format === "mp3" ? `preparing ${label} (rendering audio)…` : `preparing ${label}…`;
+  status.textContent = ["wav", "mp3", "stems"].includes(format) ? `preparing ${label} (rendering audio)…` : `preparing ${label}…`;
   try {
     const options = { revision: state.view.revision };
     if (format === "mp3") options.bitrate = bitrate || Number($("mp3-bitrate").value);
