@@ -29,7 +29,7 @@ Store: tonic pitch class (0–11), mode ID, requested spelling, practical displa
 
 ## Document shape (schema 1.1.0)
 
-The current schema is **1.3.0** and loads scores from 1.0 onward. Schema 1.2 adds optional per-track `sampler` bindings with `patchId` and `patchSha256`. Null uses the project GM bank. A binding pins the patch and samples, and `instrumentId` remains the MIDI fallback. Schema 1.3 adds the sustain lane and optional `releaseSeconds` on sampled tracks. The release override is 0–2 seconds, with null selecting the patch default. The example below remains a valid legacy 1.1 document.
+The current schema is **1.4.0** and loads scores from 1.0 onward. Schema 1.2 adds optional per-track `sampler` bindings with `patchId` and `patchSha256`. Null uses the project GM bank. A binding pins the patch and samples, and `instrumentId` remains the MIDI fallback. Schema 1.3 adds the sustain lane and optional `releaseSeconds` on sampled tracks. The release override is 0–2 seconds, with null selecting the patch default. Schema 1.4 adds `patterns` (reusable clips: `id`, `name`, `lengthTicks`, `notes` with ticks relative to the pattern start), per-track `placements` (`id`, `patternId`, `startTick`, `transpose`, and the `noteIds` the placement wrote, so editing the pattern rewrites them), and point `markers` (`id`, `tick`, `label`), exported to MIDI as cue markers. Placed notes are ordinary notes in `notes`, so every reader that ignores patterns still plays the song correctly. The example below remains a valid legacy 1.1 document.
 
 ```json
 {

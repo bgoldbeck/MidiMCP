@@ -32,9 +32,12 @@ from midimcp.model.score import (
     ControlPoint,
     HarmonyEvent,
     LoopRegion,
+    Marker,
     Metadata,
     Meter,
     Note,
+    Pattern,
+    PatternNote,
     SamplerBinding,
     Score,
     Section,
@@ -45,6 +48,7 @@ from midimcp.model.score import (
     make_tonality,
 )
 from midimcp.music import arrange, edits, generators, harmony
+from midimcp.music import patterns as pattern_ops
 from midimcp.music.expression import (
     ExpressionSettings,
     HumanizeSettings,
@@ -1390,7 +1394,7 @@ class CompositionService:
             try:
                 edited = edit(score, ids.next)
                 edited = Score.model_validate(edited.to_json_dict())
-            except (arrange.ArrangeError, ValidationError) as exc:
+            except (arrange.ArrangeError, pattern_ops.PatternError, ValidationError) as exc:
                 raise InvalidOperation(str(exc)) from exc
             tracks = [_with(t, notes=_sorted(list(t.notes))) for t in edited.tracks]
             return _with(edited, tracks=tracks), brief, tuple(ids.created)
@@ -1514,6 +1518,180 @@ class CompositionService:
             author,
             operation_id,
             f"Moved [{start_tick}, {end_tick}) to {to_tick}",
+        )
+
+    # ------------------------------------------------------ patterns, markers
+
+    def save_pattern(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        pattern_id: str,
+        name: str | None = None,
+        from_track_id: str | None = None,
+        start_tick: int | None = None,
+        end_tick: int | None = None,
+        notes: Sequence[dict[str, Any]] | None = None,
+        length_ticks: int | None = None,
+        author: Author = "agent",
+        operation_id: str | None = None,
+    ) -> OperationResult:
+        """Create or replace a pattern, from a track range or from given notes.
+
+        Replacing a pattern rewrites the notes of every placement of it.
+        """
+        if (from_track_id is None) == (notes is None):
+            raise InvalidOperation("give from_track_id with a range, or notes, not both")
+
+        def edit(score: Score, new_id: arrange.NewId) -> Score:
+            label = name or (
+                existing.name if (existing := score.pattern(pattern_id)) else pattern_id
+            )
+            if from_track_id is not None:
+                if start_tick is None or end_tick is None or end_tick <= start_tick:
+                    raise InvalidRange("capturing a pattern needs a range")
+                pattern = pattern_ops.capture(
+                    score,
+                    pattern_id=pattern_id,
+                    name=label,
+                    track_id=from_track_id,
+                    start=start_tick,
+                    end=end_tick,
+                )
+            else:
+                raw = [self._build(PatternNote, **n) for n in notes or ()]
+                length = length_ticks or max(
+                    (n.start_tick + n.duration_ticks for n in raw), default=0
+                )
+                if length <= 0:
+                    raise InvalidOperation("a pattern needs notes or length_ticks")
+                pattern = self._build(
+                    Pattern,
+                    id=pattern_id,
+                    name=label,
+                    lengthTicks=length,
+                    notes=[n.to_json_dict() for n in raw],
+                )
+            return pattern_ops.save(score, pattern, new_id)
+
+        return self._arrange(
+            project_id,
+            expected_revision,
+            edit,
+            author,
+            operation_id,
+            f"Saved pattern {pattern_id!r}",
+        )
+
+    def place_pattern(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        track_id: str,
+        pattern_id: str,
+        start_tick: int,
+        transpose: int = 0,
+        repeat: int = 1,
+        replace: bool = True,
+        author: Author = "agent",
+        operation_id: str | None = None,
+    ) -> tuple[OperationResult, list[str]]:
+        """Stamp a pattern onto a track (``repeat`` times back to back)."""
+        created: list[str] = []
+
+        def edit(score: Score, new_id: arrange.NewId) -> Score:
+            placed, ids = pattern_ops.place(
+                score,
+                track_id=track_id,
+                pattern_id=pattern_id,
+                start=start_tick,
+                transpose=transpose,
+                repeat=repeat,
+                replace=replace,
+                new_id=new_id,
+                new_placement_id=pattern_ops.placement_id_factory(score),
+            )
+            created.extend(ids)
+            return placed
+
+        result = self._arrange(
+            project_id,
+            expected_revision,
+            edit,
+            author,
+            operation_id,
+            f"Placed pattern {pattern_id!r} on {track_id!r}",
+        )
+        return result, created
+
+    def remove_placements(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        placement_ids: Sequence[str],
+        keep_notes: bool = True,
+        author: Author = "agent",
+        operation_id: str | None = None,
+    ) -> OperationResult:
+        """Unlink placements (keep_notes) or delete them with their notes."""
+        return self._arrange(
+            project_id,
+            expected_revision,
+            lambda score, _new: pattern_ops.remove_placements(
+                score, placement_ids, keep_notes=keep_notes
+            ),
+            author,
+            operation_id,
+            f"Removed placements {', '.join(placement_ids)}",
+        )
+
+    def delete_pattern(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        pattern_id: str,
+        keep_notes: bool = True,
+        author: Author = "agent",
+        operation_id: str | None = None,
+    ) -> OperationResult:
+        """Delete a pattern and its placements (their notes stay unless keep_notes is false)."""
+        return self._arrange(
+            project_id,
+            expected_revision,
+            lambda score, _new: pattern_ops.delete(score, pattern_id, keep_notes=keep_notes),
+            author,
+            operation_id,
+            f"Deleted pattern {pattern_id!r}",
+        )
+
+    def set_markers(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        markers: Sequence[dict[str, Any]],
+        author: Author = "agent",
+        operation_id: str | None = None,
+    ) -> OperationResult:
+        """Replace the song's point markers (cues such as "boss enters")."""
+
+        def edit(score: Score, _new: arrange.NewId) -> Score:
+            built = sorted(
+                (self._build(Marker, **m) for m in markers), key=lambda m: (m.tick, m.id)
+            )
+            for marker in built:
+                if marker.tick >= score.timeline.total_ticks:
+                    raise InvalidRange(f"marker {marker.label!r} is past the song end")
+            if len({m.id for m in built}) != len(built):
+                raise InvalidOperation("marker ids must be unique")
+            return _with(score, markers=built)
+
+        return self._arrange(
+            project_id, expected_revision, edit, author, operation_id, "Set markers"
         )
 
     def set_arrangement(

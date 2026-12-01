@@ -14,6 +14,9 @@ Rules at the edges:
   in force there, and the curve after the edit sounds as before.
 - A chord or section that spans an insertion point is stretched across it; one
   that spans a cut is shortened.
+- Pattern placements and point markers move with the music. One that starts in a
+  cut, or under a paste, is removed (the placement's notes stay as plain notes);
+  copied notes are plain notes, not new placements.
 """
 
 from __future__ import annotations
@@ -95,7 +98,15 @@ def insert_space(score: Score, at: int, length: int) -> Score:
             n if n.start_tick < at else n.model_copy(update={"start_tick": n.start_tick + length})
             for n in track.notes
         ]
-        tracks.append(_automation(track.model_copy(update={"notes": notes}), shift_points))
+        placements = [
+            p if p.start_tick < at else p.model_copy(update={"start_tick": p.start_tick + length})
+            for p in track.placements
+        ]
+        track = track.model_copy(update={"notes": notes, "placements": placements})
+        tracks.append(_automation(track, shift_points))
+    markers = [
+        m if m.tick < at else m.model_copy(update={"tick": m.tick + length}) for m in score.markers
+    ]
     harmony = []
     for h in score.harmony:
         if h.start_tick >= at:
@@ -115,7 +126,9 @@ def insert_space(score: Score, at: int, length: int) -> Score:
     timeline = timeline.model_copy(
         update={"total_ticks": timeline.total_ticks + length, "loop": loop}
     )
-    return _with_tracks(score, tracks, harmony=harmony, sections=sections, timeline=timeline)
+    return _with_tracks(
+        score, tracks, harmony=harmony, sections=sections, timeline=timeline, markers=markers
+    )
 
 
 def _shift_section(section: Section, at: int, length: int) -> Section:
@@ -163,7 +176,18 @@ def remove_span(score: Score, lo: int, hi: int) -> Score:
             else:
                 n = n.model_copy(update={"start_tick": n.start_tick - cut})
             notes.append(n)
-        tracks.append(_automation(track.model_copy(update={"notes": notes}), cut_points))
+        placements = [
+            p if p.start_tick < lo else p.model_copy(update={"start_tick": p.start_tick - cut})
+            for p in track.placements
+            if not lo <= p.start_tick < hi
+        ]
+        track = track.model_copy(update={"notes": notes, "placements": placements})
+        tracks.append(_automation(track, cut_points))
+    markers = [
+        m if m.tick < lo else m.model_copy(update={"tick": m.tick - cut})
+        for m in score.markers
+        if not lo <= m.tick < hi
+    ]
     harmony = []
     for h in score.harmony:
         start, end = move(h.start_tick), move(h.start_tick + h.duration_ticks)
@@ -184,7 +208,9 @@ def remove_span(score: Score, lo: int, hi: int) -> Score:
     else:
         loop = loop.model_copy(update={"start_tick": start, "end_tick": end})
     timeline = timeline.model_copy(update={"total_ticks": total - cut, "loop": loop})
-    return _with_tracks(score, tracks, harmony=harmony, sections=sections, timeline=timeline)
+    return _with_tracks(
+        score, tracks, harmony=harmony, sections=sections, timeline=timeline, markers=markers
+    )
 
 
 # ------------------------------------------------------------ copy / paste
@@ -281,6 +307,8 @@ def paste(score: Score, clip: Clip, at: int, new_id: NewId) -> Score:
                 update={
                     "notes": sorted(notes, key=lambda n: (n.start_tick, n.pitch, n.id)),
                     "automation": Automation(**updates),
+                    # placements overwritten by the paste end; copied notes are plain notes
+                    "placements": [p for p in track.placements if not at <= p.start_tick < end],
                 }
             )
         )

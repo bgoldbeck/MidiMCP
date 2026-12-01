@@ -143,3 +143,15 @@ All tracks move together with their automation, the chord chart, sections and th
 | `move_bars` | Move bars or a section so it starts at `to_bar`, counted before the move; the song length stays the same |
 
 Copies get new note ids. Locks are enforced: shifting locked material is refused, so unlock first or edit after the locked range. Code: `midimcp.music.arrange`.
+
+## Patterns (clips) and markers (feature 45)
+
+| Tool | What it does |
+|---|---|
+| `save_pattern` | Create or replace a pattern from a track's bars (`from_track_id`, `start_bar`, `end_bar`) or from `notes`. Replacing it rewrites every placement |
+| `place_pattern` | Stamp a pattern on a track at `at_bar` (or `at_tick`), `repeat` times back to back, with `transpose`; `replace` clears the notes underneath. Returns `placementIds` |
+| `remove_placements` | Unlink placements (`keep_notes=true`, the notes stay as plain notes) or delete them with their notes |
+| `delete_pattern` | Delete a pattern and every placement of it |
+| `set_markers` | Replace the song's point markers (`id`, `tick`, `label`), exported to MIDI as cue markers and imported back |
+
+Placed notes are real notes, so playback, export and the checking tools need nothing special. A pattern edit replaces hand edits to placed notes; unlink first to keep them. Bar editing moves placements and markers with the music. Code: `midimcp.music.patterns`.

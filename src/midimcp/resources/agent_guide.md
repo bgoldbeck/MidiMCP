@@ -113,6 +113,10 @@ Use these instead of rewriting notes by hand: `transpose_notes` (`scale_steps` k
 
 Build a section once, then repeat it with `duplicate_bars` (`section_id="a"` copies section A right after itself, with its chords and automation) instead of rewriting notes. Use `insert_bars` for a pickup or a breakdown, `delete_bars` to tighten, and `move_bars` to reorder sections. After repeating a section, vary the copy (a new countermelody, a fill, a dynamic change) so it does not sound pasted.
 
+## Patterns and markers
+
+For a groove, ostinato or drum beat that repeats, write it once, `save_pattern` it (from the track's bars), then `place_pattern` with `repeat`. To change every repeat, save the pattern again. To vary one repeat, `remove_placements` it with `keep_notes=true` and edit those notes. Use `set_markers` for cues the game cares about ("boss enters", "loop point").
+
 ## Generating parts from the chord chart
 
 With a chord chart in place (write one, or `suggest_progression` then `set_arrangement` with its `mergedHarmony`), sketch the accompaniment with `voice_chords` (pads, strings, organ), `arpeggiate` (harp, music box, synth plucks) and `generate_bassline`, each on its own track. These are a starting point: then shape them with the editing tools and write the melody yourself. Use a different `seed` for a different take; keep `high` at or below 84.

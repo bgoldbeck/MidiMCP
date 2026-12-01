@@ -2,7 +2,8 @@
 
 Export layout:
 
-* Track 0 (conductor): title, tempo, time signature, key signature, section markers.
+* Track 0 (conductor): title, tempo, time signature, key signature, section markers,
+  point markers as cue points.
 * One named track per score track, on its own channel. Melodic tracks use
   channels 1-9 and 11-16 (1-based); percussion tracks use channel 10. With no
   percussion tracks, nothing is ever written to channel 10.
@@ -36,6 +37,7 @@ from midimcp.model.score import (
     LANE_FIELDS,
     Automation,
     LoopRegion,
+    Marker,
     Metadata,
     Meter,
     Note,
@@ -142,8 +144,15 @@ def score_to_midi(
         ),
         (0, mido.MetaMessage("key_signature", key=midi_key_name(score))),
     ]
-    for section in sorted(score.sections, key=lambda s: (s.start_tick, s.id)):
-        conductor.append((section.start_tick, mido.MetaMessage("marker", text=section.label)))
+    labels = [
+        (section.start_tick, 0, section.id, mido.MetaMessage("marker", text=section.label))
+        for section in score.sections
+    ] + [
+        (marker.tick, 1, marker.id, mido.MetaMessage("cue_marker", text=marker.label))
+        for marker in score.markers
+    ]
+    for tick, _kind, _id, message in sorted(labels, key=lambda x: x[:3]):
+        conductor.append((tick, message))
     conductor.append((end, mido.MetaMessage("end_of_track")))
 
     midi = mido.MidiFile(type=1, ticks_per_beat=timeline.ppq)
@@ -284,6 +293,7 @@ def import_midi_bytes(
     key_name: str | None = None
     song_title = title
     markers: list[tuple[int, str]] = []
+    cues: list[tuple[int, str]] = []
     built: list[
         tuple[_TrackState, list[tuple[int, int, int, int]], dict[str, list[tuple[int, int]]]]
     ] = []
@@ -314,6 +324,8 @@ def import_midi_bytes(
                 state.name = state.name or message.name
             elif kind == "marker":
                 markers.append((tick, message.text))
+            elif kind == "cue_marker":
+                cues.append((tick, message.text))
             elif kind == "program_change":
                 state.program = message.program
                 state.channel = message.channel
@@ -418,6 +430,11 @@ def import_midi_bytes(
         sound_profile=SoundProfile(profile_id=profile_id, bank_id=bank_id),
         tracks=tracks,
         sections=sections,
+        markers=[
+            Marker(id=f"cue-{i + 1}", tick=tick, label=label[:80] or f"Cue {i + 1}")
+            for i, (tick, label) in enumerate(sorted(cues))
+            if tick < total
+        ],
     )
 
 

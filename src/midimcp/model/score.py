@@ -1,4 +1,4 @@
-"""Canonical score document (schema 1.3.0; earlier 1.x documents load unchanged).
+"""Canonical score document (schema 1.4.0; earlier 1.x documents load unchanged).
 
 The score is the project's source of truth. Field names serialize as camelCase
 to match ``docs/reference/03-score-format.md``. Models enforce per-field
@@ -18,9 +18,10 @@ from pydantic.alias_generators import to_camel
 from midimcp.music.theory import MODES, normalize_mode, parse_note_name
 
 # 1.3.0 adds sustain automation and a sampled-track release override.
-SCORE_SCHEMA_VERSION: Final = "1.3.0"
+# 1.4.0 adds reusable note patterns, their placements on tracks, and point markers.
+SCORE_SCHEMA_VERSION: Final = "1.4.0"
 SUPPORTED_SCORE_SCHEMA_VERSIONS: Final = frozenset(
-    {"1.0.0", "1.1.0", "1.2.0", SCORE_SCHEMA_VERSION}
+    {"1.0.0", "1.1.0", "1.2.0", "1.3.0", SCORE_SCHEMA_VERSION}
 )
 
 ID_PATTERN: Final = r"^[a-z0-9][a-z0-9_-]{0,63}$"
@@ -135,6 +136,17 @@ class SamplerBinding(ScoreModel):
     patch_sha256: Annotated[str, Field(pattern=r"^[a-f0-9]{64}$")]
 
 
+class Placement(ScoreModel):
+    """A pattern stamped onto a track. ``note_ids`` are the notes it wrote, so a
+    pattern edit can rewrite them; hand edits to those notes are replaced then."""
+
+    id: Identifier
+    pattern_id: Identifier
+    start_tick: NonNegativeTick
+    transpose: Annotated[int, Field(ge=-48, le=48)] = 0
+    note_ids: list[Identifier] = Field(default_factory=list)
+
+
 class Track(ScoreModel):
     id: Identifier
     name: Annotated[str, Field(min_length=1, max_length=100)]
@@ -148,6 +160,7 @@ class Track(ScoreModel):
     automation: Automation = Field(default_factory=Automation)
     sampler: SamplerBinding | None = None
     release_seconds: Annotated[float, Field(ge=0.0, le=2.0)] | None = None
+    placements: list[Placement] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _release_requires_sampler(self) -> Track:
@@ -226,6 +239,41 @@ class HarmonyEvent(ScoreModel):
     roman_numeral: str | None = None
 
 
+class PatternNote(ScoreModel):
+    """A note inside a pattern; ``start_tick`` counts from the pattern start."""
+
+    pitch: Annotated[int, Field(ge=0, le=127)]
+    start_tick: NonNegativeTick
+    duration_ticks: PositiveTick
+    velocity: Annotated[int, Field(ge=1, le=127)]
+
+
+class Pattern(ScoreModel):
+    """A reusable phrase or groove (a clip) that can be placed on any track."""
+
+    id: Identifier
+    name: Annotated[str, Field(min_length=1, max_length=100)]
+    length_ticks: PositiveTick
+    notes: Annotated[list[PatternNote], Field(max_length=4000)] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _notes_inside(self) -> Pattern:
+        for note in self.notes:
+            if note.start_tick >= self.length_ticks:
+                raise ValueError(
+                    f"pattern {self.id!r} note at {note.start_tick} starts past its length"
+                )
+        return self
+
+
+class Marker(ScoreModel):
+    """A named point in the song (a cue such as "boss enters" or "door opens")."""
+
+    id: Identifier
+    tick: NonNegativeTick
+    label: Annotated[str, Field(min_length=1, max_length=80)]
+
+
 class Score(ScoreModel):
     schema_version: str = SCORE_SCHEMA_VERSION
     project_id: Identifier
@@ -237,6 +285,8 @@ class Score(ScoreModel):
     tracks: list[Track] = Field(default_factory=list)
     sections: list[Section] = Field(default_factory=list)
     harmony: list[HarmonyEvent] = Field(default_factory=list)
+    patterns: list[Pattern] = Field(default_factory=list)
+    markers: list[Marker] = Field(default_factory=list)
 
     @field_validator("schema_version")
     @classmethod
@@ -245,8 +295,24 @@ class Score(ScoreModel):
             raise ValueError(f"unsupported score schemaVersion {value!r}")
         return value
 
+    @model_validator(mode="after")
+    def _placements_name_patterns(self) -> Score:
+        known = {p.id for p in self.patterns}
+        if len(known) != len(self.patterns):
+            raise ValueError("pattern ids must be unique")
+        for track in self.tracks:
+            for placement in track.placements:
+                if placement.pattern_id not in known:
+                    raise ValueError(
+                        f"placement {placement.id!r} uses unknown pattern {placement.pattern_id!r}"
+                    )
+        return self
+
     def track(self, track_id: str) -> Track | None:
         return next((t for t in self.tracks if t.id == track_id), None)
+
+    def pattern(self, pattern_id: str) -> Pattern | None:
+        return next((p for p in self.patterns if p.id == pattern_id), None)
 
 
 def make_tonality(tonic: str, mode: str) -> Tonality:
