@@ -331,6 +331,19 @@ def snapshot(score: Score, lo: int, hi: int, *, slice_ticks: int | None = None) 
 
     totals = sum(energies.values(), np.zeros((1, len(BANDS_HZ)))).sum(axis=0)
     peak = float(totals.max()) or 1.0  # empty bands are judged against the loudest
+    clipped = [
+        tr.id
+        for tr in score.tracks
+        if score.audible(tr) and any(lo <= c.start_tick < hi for c in tr.audio_clips)
+    ]
+    extra = (
+        {
+            "audioClipsNotEstimated": clipped,
+            "hint": "use mode rendered to hear placed sound effects",
+        }
+        if clipped
+        else {}
+    )
     return {
         "mode": "estimate",
         "range": {"startTick": lo, "endTick": hi},
@@ -347,4 +360,5 @@ def snapshot(score: Score, lo: int, hi: int, *, slice_ticks: int | None = None) 
                 if 40 <= hz <= 12_500 and (v <= 0 or v / peak < 1e-3)
             ],
         },
+        **extra,
     }

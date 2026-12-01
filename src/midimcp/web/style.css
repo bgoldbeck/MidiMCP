@@ -245,3 +245,4 @@ a.button.disabled { opacity: .45; cursor: not-allowed; }
   .sfx-control { grid-template-columns: 1fr 3.5em; }
   .sfx-control label, .sfx-control .hint { grid-column: 1 / -1; }
 }
+.overview .sfx-clip { fill: var(--ink); stroke: var(--bg); stroke-width: 1; }

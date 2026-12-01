@@ -1491,6 +1491,77 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
 
     @server.tool()
     @_tool_errors
+    def place_sfx(
+        project_id: str,
+        expected_revision: int,
+        track_id: str,
+        sfx_id: Annotated[str, Field(description="A saved sound effect (list_sfx)")],
+        at_bars: Annotated[
+            list[int] | None, Field(description="Bars (1-based) whose downbeat starts a clip")
+        ] = None,
+        at_ticks: Annotated[list[int] | None, Field(description="Or exact start ticks")] = None,
+        sfx_revision: Annotated[
+            int | None, Field(ge=1, description="Pin this revision; default the latest")
+        ] = None,
+        gain_db: Annotated[float, Field(ge=-60, le=12, description="Clip level")] = 0.0,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Place a sound effect in a song as one-shot audio clips (a riser into the chorus,
+        a crash on bar 17, thunder under the storm theme). Each clip plays the whole
+        sound from its start at its own pitch and length; the clips pin the sound's
+        revision, so later edits to the sound do not change the song until placed again.
+        Use a track for effects (any instrument; notes optional): its gain, pan, effect
+        chain, buses and sends apply to the clips too. Clips are audio only (WAV/MP3,
+        stems, playback); MIDI export leaves them out. Bar edits move them with the music.
+        Check balance with mix_snapshot mode rendered."""
+        score = service.get_project(project_id).score
+        if (at_bars is None) == (at_ticks is None):
+            raise ToolError(
+                json.dumps({"code": "INVALID_RANGE", "message": "give at_bars or at_ticks"})
+            )
+        starts = at_ticks if at_ticks is not None else [_bar_tick(score, b) for b in at_bars]
+        result, clips = service.place_sfx(
+            project_id,
+            expected_revision=expected_revision,
+            track_id=track_id,
+            sfx_id=sfx_id,
+            start_ticks=starts,
+            sfx_revision=sfx_revision,
+            gain_db=gain_db,
+            operation_id=operation_id,
+        )
+        return {**result.to_dict(), "clipIds": clips}
+
+    @server.tool()
+    @_tool_errors
+    def remove_sfx_clips(
+        project_id: str,
+        expected_revision: int,
+        track_id: str,
+        clip_ids: Annotated[list[str] | None, Field(description="Clips to remove")] = None,
+        start_bar: Annotated[int | None, Field(ge=1, description="Or a bar range")] = None,
+        end_bar: Annotated[int | None, Field(ge=1, description="1-based, inclusive")] = None,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Remove placed sound effect clips from a track: by id (get_mix lists them) or
+        every clip that starts in a bar range."""
+        lo = hi = None
+        if start_bar is not None or end_bar is not None:
+            score = service.get_project(project_id).score
+            lo, hi = _range(score, start_bar, end_bar, None, None)
+        result, removed = service.remove_sfx_clips(
+            project_id,
+            expected_revision=expected_revision,
+            track_id=track_id,
+            clip_ids=clip_ids,
+            start_tick=lo,
+            end_tick=hi,
+            operation_id=operation_id,
+        )
+        return {**result.to_dict(), "removedClipIds": removed}
+
+    @server.tool()
+    @_tool_errors
     def set_effects(
         project_id: str,
         expected_revision: int,

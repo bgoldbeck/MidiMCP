@@ -130,6 +130,8 @@ class AppContext:
         )
         self.jobs = RenderJobs(self.renderer, on_event=self.events.publish)
         self.sfx = SfxService(SfxStore(self.data_dir), on_change=self.events.publish)
+        self.renderer.sfx = self.sfx  # songs render placed sound effects from the same store
+        self.service.sfx = self.sfx.store
         self.store.add_listener(self._on_commit)
         self.store.add_delete_listener(
             lambda project_id: self.events.publish(

@@ -70,3 +70,7 @@ Templates expose plain controls (`size`, `heat`, `material`, `ring`, `surface`..
 ## Web UI
 
 The **Sound effects** tab (`#sfx`, `web/sfx-view.js`) lists saved sounds with search and a Retro/Realistic filter, and makes new ones from any template (grouped by style and category). An open sound shows its style, category, template and length, a player (each play renders through `POST /api/sfx/{id}/render`, cached, and shows the analysis line), one slider per template control (saved together as one revision with `expectedRevision`; the save button stays off until a value changes), **New take** (seed + 1; offered only when the sound uses noise, struck modes, pitch wander or reverb, since nothing else depends on the seed), WAV/MP3 download and a variation pack (1–12 takes, how different, WAV or MP3) with a player and link per take. Sounds without a template show no sliders. Edits from an AI client arrive live through `sfx.updated`.
+
+## Sound effects in songs
+
+`place_sfx` puts a saved sound into a song as one-shot audio clips on a track (score schema 1.11 `audioClips`). A clip pins the sound's revision, so the song renders the same even after the sound is edited; place it again to use the new version. The song renderer asks `SfxService.clip_audio` for the cached 48 kHz render and adds it to the track's stem at the clip start, scaled by the track and clip gain and the track pan, before the track's effects and routing. Clips are audio only; see [04-mcp-tools.md](04-mcp-tools.md#sound-effects-in-songs-feature-56).

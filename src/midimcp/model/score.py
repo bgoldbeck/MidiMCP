@@ -26,7 +26,8 @@ from midimcp.music.theory import MODES, normalize_mode, parse_note_name
 # 1.9.0 adds buses (effect returns and groups), track sends and output routing, and a
 # compressor sidechain source.
 # 1.10.0 adds effect automation lanes on tracks and buses.
-SCORE_SCHEMA_VERSION: Final = "1.10.0"
+# 1.11.0 adds audio clips: rendered sound effects placed on a track as one-shots.
+SCORE_SCHEMA_VERSION: Final = "1.11.0"
 SUPPORTED_SCORE_SCHEMA_VERSIONS: Final = frozenset(
     {
         "1.0.0",
@@ -39,6 +40,7 @@ SUPPORTED_SCORE_SCHEMA_VERSIONS: Final = frozenset(
         "1.7.0",
         "1.8.0",
         "1.9.0",
+        "1.10.0",
         SCORE_SCHEMA_VERSION,
     }
 )
@@ -366,6 +368,21 @@ class Placement(ScoreModel):
     note_ids: list[Identifier] = Field(default_factory=list)
 
 
+MAX_AUDIO_CLIPS_PER_TRACK: Final = 256
+
+
+class AudioClip(ScoreModel):
+    """A sound effect placed as a one-shot: it plays from ``start_tick`` to its own end
+    at its own pitch and length (tempo and preview speed move it, never stretch it).
+    ``sfx_revision`` pins the exact sound, so the song renders the same later."""
+
+    id: Identifier
+    sfx_id: Identifier
+    sfx_revision: Annotated[int, Field(ge=1)]
+    start_tick: NonNegativeTick
+    gain_db: Annotated[float, Field(ge=-60.0, le=12.0)] = 0.0
+
+
 class Track(ScoreModel):
     id: Identifier
     name: Annotated[str, Field(min_length=1, max_length=100)]
@@ -392,6 +409,7 @@ class Track(ScoreModel):
         str | None, Field(pattern=ID_PATTERN, description="A bus id; null = the master mix")
     ] = None
     sends: list[Send] = Field(default_factory=list, max_length=MAX_BUSES)
+    audio_clips: list[AudioClip] = Field(default_factory=list, max_length=MAX_AUDIO_CLIPS_PER_TRACK)
 
     @model_validator(mode="after")
     def _lanes_fit_chain(self) -> Track:
@@ -591,6 +609,9 @@ class Score(ScoreModel):
             for bus_id in sent:
                 if bus_id not in buses:
                     raise ValueError(f"track {track.id!r} sends to unknown bus {bus_id!r}")
+        clip_ids = [c.id for t in self.tracks for c in t.audio_clips]
+        if len(clip_ids) != len(set(clip_ids)):
+            raise ValueError("audio clip ids must be unique in the song")
         owners = [(t.id, t.effects) for t in self.tracks] + [(b.id, b.effects) for b in self.buses]
         for owner, chain in owners:
             for fx in chain:

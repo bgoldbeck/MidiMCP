@@ -19,6 +19,8 @@ Rules at the edges:
 - Pattern placements and point markers move with the music. One that starts in a
   cut, or under a paste, is removed (the placement's notes stay as plain notes);
   copied notes are plain notes, not new placements.
+- Audio clips (placed sound effects) move like notes: one that starts in a cut or
+  under a paste is removed, and a copied range copies its clips with new ids.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ from midimcp.model.score import (
     AUTOMATION_LANES,
     LANE_FIELDS,
     SEND_FIELDS,
+    AudioClip,
     Automation,
     ControlPoint,
     EffectPoint,
@@ -122,7 +125,13 @@ def insert_space(score: Score, at: int, length: int) -> Score:
             p if p.start_tick < at else p.model_copy(update={"start_tick": p.start_tick + length})
             for p in track.placements
         ]
-        track = track.model_copy(update={"notes": notes, "placements": placements})
+        clips = [
+            c if c.start_tick < at else c.model_copy(update={"start_tick": c.start_tick + length})
+            for c in track.audio_clips
+        ]
+        track = track.model_copy(
+            update={"notes": notes, "placements": placements, "audio_clips": clips}
+        )
         tracks.append(_automation(track, shift_points))
     markers = [
         m if m.tick < at else m.model_copy(update={"tick": m.tick + length}) for m in score.markers
@@ -206,7 +215,14 @@ def remove_span(score: Score, lo: int, hi: int) -> Score:
             for p in track.placements
             if not lo <= p.start_tick < hi
         ]
-        track = track.model_copy(update={"notes": notes, "placements": placements})
+        clips = [
+            c if c.start_tick < lo else c.model_copy(update={"start_tick": c.start_tick - cut})
+            for c in track.audio_clips
+            if not lo <= c.start_tick < hi
+        ]
+        track = track.model_copy(
+            update={"notes": notes, "placements": placements, "audio_clips": clips}
+        )
         tracks.append(_automation(track, cut_points))
     markers = [
         m if m.tick < lo else m.model_copy(update={"tick": m.tick - cut})
@@ -274,6 +290,7 @@ class Clip:
     lanes: dict[str, dict[str, list[ControlPoint]]] = field(default_factory=dict)
     harmony: list[HarmonyEvent] = field(default_factory=list)
     fx: dict[tuple[str, int, str], list[EffectPoint]] = field(default_factory=dict)
+    audio: dict[str, list[AudioClip]] = field(default_factory=dict)
 
 
 def extract(score: Score, lo: int, hi: int) -> Clip:
@@ -293,6 +310,11 @@ def extract(score: Score, lo: int, hi: int) -> Clip:
             )
             for n in track.notes
             if lo <= n.start_tick < hi
+        ]
+        clip.audio[track.id] = [
+            c.model_copy(update={"start_tick": c.start_tick - lo})
+            for c in track.audio_clips
+            if lo <= c.start_tick < hi
         ]
         lanes = {}
         for lane, name in LANE_FIELDS.items():
@@ -326,8 +348,14 @@ def paste(score: Score, clip: Clip, at: int, new_id: NewId) -> Score:
     if end > score.timeline.total_ticks:
         raise ArrangeError("paste would run past the end of the song")
 
+    new_clip_id = clip_id_factory(score)
     tracks = []
     for track in score.tracks:
+        audio = [c for c in track.audio_clips if not at <= c.start_tick < end]
+        audio += [
+            c.model_copy(update={"id": new_clip_id(), "start_tick": c.start_tick + at})
+            for c in clip.audio.get(track.id, [])
+        ]
         notes = []
         for n in track.notes:
             if at <= n.start_tick < end:
@@ -359,6 +387,7 @@ def paste(score: Score, clip: Clip, at: int, new_id: NewId) -> Score:
                     "automation": Automation(**updates),
                     # placements overwritten by the paste end; copied notes are plain notes
                     "placements": [p for p in track.placements if not at <= p.start_tick < end],
+                    "audio_clips": sorted(audio, key=lambda c: (c.start_tick, c.id)),
                 }
             )
         )
@@ -376,6 +405,21 @@ def paste(score: Score, clip: Clip, at: int, new_id: NewId) -> Score:
     harmony.sort(key=lambda h: h.start_tick)
     pasted = _with_tracks(score, tracks, harmony=harmony)
     return fx_lanes.paste_all(pasted, clip.fx, at, clip.length)
+
+
+def clip_id_factory(score: Score) -> Callable[[], str]:
+    """New audio clip ids (``clip-N``) that no track in ``score`` uses yet."""
+    used = {c.id for t in score.tracks for c in t.audio_clips}
+    counter = [0]
+
+    def new_id() -> str:
+        counter[0] += 1
+        while f"clip-{counter[0]}" in used:
+            counter[0] += 1
+        used.add(f"clip-{counter[0]}")
+        return f"clip-{counter[0]}"
+
+    return new_id
 
 
 def _paste_lane(

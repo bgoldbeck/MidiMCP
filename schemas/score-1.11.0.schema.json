@@ -1,0 +1,1504 @@
+{
+  "$defs": {
+    "AudioClip": {
+      "additionalProperties": false,
+      "description": "A sound effect placed as a one-shot: it plays from ``start_tick`` to its own end\nat its own pitch and length (tempo and preview speed move it, never stretch it).\n``sfx_revision`` pins the exact sound, so the song renders the same later.",
+      "properties": {
+        "gainDb": {
+          "default": 0.0,
+          "maximum": 12.0,
+          "minimum": -60.0,
+          "title": "Gaindb",
+          "type": "number"
+        },
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "sfxId": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "title": "Sfxid",
+          "type": "string"
+        },
+        "sfxRevision": {
+          "minimum": 1,
+          "title": "Sfxrevision",
+          "type": "integer"
+        },
+        "startTick": {
+          "minimum": 0,
+          "title": "Starttick",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "sfxId",
+        "sfxRevision",
+        "startTick"
+      ],
+      "title": "AudioClip",
+      "type": "object"
+    },
+    "Automation": {
+      "additionalProperties": false,
+      "description": "Per-track controller curves (step points; tools add ramps as dense points).",
+      "properties": {
+        "brightness": {
+          "items": {
+            "$ref": "#/$defs/ControlPoint"
+          },
+          "title": "Brightness",
+          "type": "array"
+        },
+        "chorus": {
+          "items": {
+            "$ref": "#/$defs/ControlPoint"
+          },
+          "title": "Chorus",
+          "type": "array"
+        },
+        "expression": {
+          "items": {
+            "$ref": "#/$defs/ControlPoint"
+          },
+          "title": "Expression",
+          "type": "array"
+        },
+        "modulation": {
+          "items": {
+            "$ref": "#/$defs/ControlPoint"
+          },
+          "title": "Modulation",
+          "type": "array"
+        },
+        "pan": {
+          "items": {
+            "$ref": "#/$defs/ControlPoint"
+          },
+          "title": "Pan",
+          "type": "array"
+        },
+        "pitchBend": {
+          "items": {
+            "$ref": "#/$defs/ControlPoint"
+          },
+          "title": "Pitchbend",
+          "type": "array"
+        },
+        "reverb": {
+          "items": {
+            "$ref": "#/$defs/ControlPoint"
+          },
+          "title": "Reverb",
+          "type": "array"
+        },
+        "sustain": {
+          "items": {
+            "$ref": "#/$defs/ControlPoint"
+          },
+          "title": "Sustain",
+          "type": "array"
+        },
+        "volume": {
+          "items": {
+            "$ref": "#/$defs/ControlPoint"
+          },
+          "title": "Volume",
+          "type": "array"
+        }
+      },
+      "title": "Automation",
+      "type": "object"
+    },
+    "BitcrushEffect": {
+      "additionalProperties": false,
+      "properties": {
+        "bits": {
+          "default": 8,
+          "maximum": 16,
+          "minimum": 2,
+          "title": "Bits",
+          "type": "integer"
+        },
+        "mix": {
+          "default": 1.0,
+          "description": "0 = dry, 1 = all effect",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Mix",
+          "type": "number"
+        },
+        "sampleRate": {
+          "default": 11025.0,
+          "maximum": 48000.0,
+          "minimum": 1000.0,
+          "title": "Samplerate",
+          "type": "number"
+        },
+        "type": {
+          "const": "bitcrush",
+          "default": "bitcrush",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "title": "BitcrushEffect",
+      "type": "object"
+    },
+    "Bus": {
+      "additionalProperties": false,
+      "description": "A mix channel with no notes: tracks route (``output``) or send to it, its effect\nchain runs on the sum, and the result goes to the master mix.",
+      "properties": {
+        "effectAutomation": {
+          "items": {
+            "$ref": "#/$defs/EffectLane"
+          },
+          "title": "Effectautomation",
+          "type": "array"
+        },
+        "effects": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "bitcrush": "#/$defs/BitcrushEffect",
+                "compressor": "#/$defs/CompressorEffect",
+                "delay": "#/$defs/DelayEffect",
+                "distortion": "#/$defs/DistortionEffect",
+                "eq": "#/$defs/EqEffect",
+                "filter": "#/$defs/FilterEffect",
+                "reverb": "#/$defs/ReverbEffect",
+                "width": "#/$defs/WidthEffect"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/EqEffect"
+              },
+              {
+                "$ref": "#/$defs/CompressorEffect"
+              },
+              {
+                "$ref": "#/$defs/DelayEffect"
+              },
+              {
+                "$ref": "#/$defs/ReverbEffect"
+              },
+              {
+                "$ref": "#/$defs/DistortionEffect"
+              },
+              {
+                "$ref": "#/$defs/BitcrushEffect"
+              },
+              {
+                "$ref": "#/$defs/FilterEffect"
+              },
+              {
+                "$ref": "#/$defs/WidthEffect"
+              }
+            ]
+          },
+          "maxItems": 8,
+          "title": "Effects",
+          "type": "array"
+        },
+        "gainDb": {
+          "default": 0.0,
+          "maximum": 12.0,
+          "minimum": -60.0,
+          "title": "Gaindb",
+          "type": "number"
+        },
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "mute": {
+          "default": false,
+          "title": "Mute",
+          "type": "boolean"
+        },
+        "name": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "title": "Bus",
+      "type": "object"
+    },
+    "CompressorEffect": {
+      "additionalProperties": false,
+      "properties": {
+        "attackMs": {
+          "default": 10.0,
+          "maximum": 200.0,
+          "minimum": 0.1,
+          "title": "Attackms",
+          "type": "number"
+        },
+        "kneeDb": {
+          "default": 6.0,
+          "maximum": 24.0,
+          "minimum": 0.0,
+          "title": "Kneedb",
+          "type": "number"
+        },
+        "makeupDb": {
+          "default": 0.0,
+          "maximum": 24.0,
+          "minimum": 0.0,
+          "title": "Makeupdb",
+          "type": "number"
+        },
+        "ratio": {
+          "default": 3.0,
+          "maximum": 20.0,
+          "minimum": 1.0,
+          "title": "Ratio",
+          "type": "number"
+        },
+        "releaseMs": {
+          "default": 150.0,
+          "maximum": 2000.0,
+          "minimum": 5.0,
+          "title": "Releasems",
+          "type": "number"
+        },
+        "sidechain": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A track id whose dry sound drives the compressor (ducking)",
+          "title": "Sidechain"
+        },
+        "thresholdDb": {
+          "default": -18.0,
+          "maximum": 0.0,
+          "minimum": -60.0,
+          "title": "Thresholddb",
+          "type": "number"
+        },
+        "type": {
+          "const": "compressor",
+          "default": "compressor",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "title": "CompressorEffect",
+      "type": "object"
+    },
+    "ControlPoint": {
+      "additionalProperties": false,
+      "description": "A controller value that holds from ``tick`` until the next point of its lane.",
+      "properties": {
+        "tick": {
+          "minimum": 0,
+          "title": "Tick",
+          "type": "integer"
+        },
+        "value": {
+          "maximum": 8191,
+          "minimum": -8192,
+          "title": "Value",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tick",
+        "value"
+      ],
+      "title": "ControlPoint",
+      "type": "object"
+    },
+    "DelayEffect": {
+      "additionalProperties": false,
+      "properties": {
+        "beats": {
+          "anyOf": [
+            {
+              "exclusiveMinimum": 0.0,
+              "maximum": 4.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Echo every N quarter notes (overrides timeMs)",
+          "title": "Beats"
+        },
+        "feedback": {
+          "default": 0.35,
+          "maximum": 0.9,
+          "minimum": 0.0,
+          "title": "Feedback",
+          "type": "number"
+        },
+        "mix": {
+          "default": 0.25,
+          "description": "0 = dry, 1 = all effect",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Mix",
+          "type": "number"
+        },
+        "pingPong": {
+          "default": false,
+          "title": "Pingpong",
+          "type": "boolean"
+        },
+        "timeMs": {
+          "default": 250.0,
+          "maximum": 2000.0,
+          "minimum": 10.0,
+          "title": "Timems",
+          "type": "number"
+        },
+        "type": {
+          "const": "delay",
+          "default": "delay",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "title": "DelayEffect",
+      "type": "object"
+    },
+    "DistortionEffect": {
+      "additionalProperties": false,
+      "properties": {
+        "drive": {
+          "default": 0.4,
+          "description": "tanh saturation",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Drive",
+          "type": "number"
+        },
+        "mix": {
+          "default": 1.0,
+          "description": "0 = dry, 1 = all effect",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Mix",
+          "type": "number"
+        },
+        "type": {
+          "const": "distortion",
+          "default": "distortion",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "title": "DistortionEffect",
+      "type": "object"
+    },
+    "EffectLane": {
+      "additionalProperties": false,
+      "description": "One effect parameter over time. Values glide in a straight line between points\n(cutoff glides evenly in pitch) and hold before the first and after the last.",
+      "properties": {
+        "effect": {
+          "description": "Index in the effect chain",
+          "exclusiveMaximum": 8,
+          "minimum": 0,
+          "title": "Effect",
+          "type": "integer"
+        },
+        "param": {
+          "title": "Param",
+          "type": "string"
+        },
+        "points": {
+          "items": {
+            "$ref": "#/$defs/EffectPoint"
+          },
+          "maxItems": 4096,
+          "minItems": 1,
+          "title": "Points",
+          "type": "array"
+        }
+      },
+      "required": [
+        "effect",
+        "param",
+        "points"
+      ],
+      "title": "EffectLane",
+      "type": "object"
+    },
+    "EffectPoint": {
+      "additionalProperties": false,
+      "properties": {
+        "tick": {
+          "minimum": 0,
+          "title": "Tick",
+          "type": "integer"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "tick",
+        "value"
+      ],
+      "title": "EffectPoint",
+      "type": "object"
+    },
+    "EqEffect": {
+      "additionalProperties": false,
+      "properties": {
+        "highCutHz": {
+          "default": 0.0,
+          "description": "0 = off",
+          "maximum": 22000.0,
+          "minimum": 0.0,
+          "title": "Highcuthz",
+          "type": "number"
+        },
+        "highGainDb": {
+          "default": 0.0,
+          "maximum": 24.0,
+          "minimum": -24.0,
+          "title": "Highgaindb",
+          "type": "number"
+        },
+        "highHz": {
+          "default": 5000.0,
+          "maximum": 16000.0,
+          "minimum": 1000.0,
+          "title": "Highhz",
+          "type": "number"
+        },
+        "lowCutHz": {
+          "default": 0.0,
+          "description": "0 = off",
+          "maximum": 2000.0,
+          "minimum": 0.0,
+          "title": "Lowcuthz",
+          "type": "number"
+        },
+        "lowGainDb": {
+          "default": 0.0,
+          "maximum": 24.0,
+          "minimum": -24.0,
+          "title": "Lowgaindb",
+          "type": "number"
+        },
+        "lowHz": {
+          "default": 200.0,
+          "maximum": 1000.0,
+          "minimum": 40.0,
+          "title": "Lowhz",
+          "type": "number"
+        },
+        "midGainDb": {
+          "default": 0.0,
+          "maximum": 24.0,
+          "minimum": -24.0,
+          "title": "Midgaindb",
+          "type": "number"
+        },
+        "midHz": {
+          "default": 1000.0,
+          "maximum": 10000.0,
+          "minimum": 100.0,
+          "title": "Midhz",
+          "type": "number"
+        },
+        "midQ": {
+          "default": 1.0,
+          "maximum": 10.0,
+          "minimum": 0.3,
+          "title": "Midq",
+          "type": "number"
+        },
+        "type": {
+          "const": "eq",
+          "default": "eq",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "title": "EqEffect",
+      "type": "object"
+    },
+    "FilterEffect": {
+      "additionalProperties": false,
+      "properties": {
+        "cutoffHz": {
+          "default": 2000.0,
+          "maximum": 20000.0,
+          "minimum": 20.0,
+          "title": "Cutoffhz",
+          "type": "number"
+        },
+        "mode": {
+          "default": "lowpass",
+          "enum": [
+            "lowpass",
+            "highpass",
+            "bandpass"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "resonance": {
+          "default": 0.707,
+          "description": "Q; 0.707 = flat",
+          "maximum": 10.0,
+          "minimum": 0.5,
+          "title": "Resonance",
+          "type": "number"
+        },
+        "type": {
+          "const": "filter",
+          "default": "filter",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "title": "FilterEffect",
+      "type": "object"
+    },
+    "HarmonyEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "durationTicks": {
+          "minimum": 1,
+          "title": "Durationticks",
+          "type": "integer"
+        },
+        "romanNumeral": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Romannumeral"
+        },
+        "startTick": {
+          "minimum": 0,
+          "title": "Starttick",
+          "type": "integer"
+        },
+        "symbol": {
+          "maxLength": 20,
+          "minLength": 1,
+          "title": "Symbol",
+          "type": "string"
+        }
+      },
+      "required": [
+        "startTick",
+        "durationTicks",
+        "symbol"
+      ],
+      "title": "HarmonyEvent",
+      "type": "object"
+    },
+    "LoopRegion": {
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "default": false,
+          "title": "Enabled",
+          "type": "boolean"
+        },
+        "endTick": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Endtick",
+          "type": "integer"
+        },
+        "startTick": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Starttick",
+          "type": "integer"
+        }
+      },
+      "title": "LoopRegion",
+      "type": "object"
+    },
+    "Marker": {
+      "additionalProperties": false,
+      "description": "A named point in the song (a cue such as \"boss enters\" or \"door opens\").",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 80,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "tick": {
+          "minimum": 0,
+          "title": "Tick",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "tick",
+        "label"
+      ],
+      "title": "Marker",
+      "type": "object"
+    },
+    "Metadata": {
+      "additionalProperties": false,
+      "properties": {
+        "originality": {
+          "const": "original",
+          "default": "original",
+          "title": "Originality",
+          "type": "string"
+        },
+        "tags": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Tags",
+          "type": "array"
+        },
+        "title": {
+          "maxLength": 200,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "usage": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Usage"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "title": "Metadata",
+      "type": "object"
+    },
+    "Meter": {
+      "additionalProperties": false,
+      "properties": {
+        "denominator": {
+          "enum": [
+            1,
+            2,
+            4,
+            8,
+            16,
+            32
+          ],
+          "title": "Denominator",
+          "type": "integer"
+        },
+        "numerator": {
+          "maximum": 32,
+          "minimum": 1,
+          "title": "Numerator",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "numerator",
+        "denominator"
+      ],
+      "title": "Meter",
+      "type": "object"
+    },
+    "Note": {
+      "additionalProperties": false,
+      "properties": {
+        "durationTicks": {
+          "minimum": 1,
+          "title": "Durationticks",
+          "type": "integer"
+        },
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "pitch": {
+          "maximum": 127,
+          "minimum": 0,
+          "title": "Pitch",
+          "type": "integer"
+        },
+        "startTick": {
+          "minimum": 0,
+          "title": "Starttick",
+          "type": "integer"
+        },
+        "velocity": {
+          "maximum": 127,
+          "minimum": 1,
+          "title": "Velocity",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "pitch",
+        "startTick",
+        "durationTicks",
+        "velocity"
+      ],
+      "title": "Note",
+      "type": "object"
+    },
+    "Pattern": {
+      "additionalProperties": false,
+      "description": "A reusable phrase or groove (a clip) that can be placed on any track.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "lengthTicks": {
+          "minimum": 1,
+          "title": "Lengthticks",
+          "type": "integer"
+        },
+        "name": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "notes": {
+          "items": {
+            "$ref": "#/$defs/PatternNote"
+          },
+          "maxItems": 4000,
+          "title": "Notes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "lengthTicks"
+      ],
+      "title": "Pattern",
+      "type": "object"
+    },
+    "PatternNote": {
+      "additionalProperties": false,
+      "description": "A note inside a pattern; ``start_tick`` counts from the pattern start.",
+      "properties": {
+        "durationTicks": {
+          "minimum": 1,
+          "title": "Durationticks",
+          "type": "integer"
+        },
+        "pitch": {
+          "maximum": 127,
+          "minimum": 0,
+          "title": "Pitch",
+          "type": "integer"
+        },
+        "startTick": {
+          "minimum": 0,
+          "title": "Starttick",
+          "type": "integer"
+        },
+        "velocity": {
+          "maximum": 127,
+          "minimum": 1,
+          "title": "Velocity",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "pitch",
+        "startTick",
+        "durationTicks",
+        "velocity"
+      ],
+      "title": "PatternNote",
+      "type": "object"
+    },
+    "Placement": {
+      "additionalProperties": false,
+      "description": "A pattern stamped onto a track. ``note_ids`` are the notes it wrote, so a\npattern edit can rewrite them; hand edits to those notes are replaced then.",
+      "properties": {
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "noteIds": {
+          "items": {
+            "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+            "type": "string"
+          },
+          "title": "Noteids",
+          "type": "array"
+        },
+        "patternId": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "title": "Patternid",
+          "type": "string"
+        },
+        "startTick": {
+          "minimum": 0,
+          "title": "Starttick",
+          "type": "integer"
+        },
+        "transpose": {
+          "default": 0,
+          "maximum": 48,
+          "minimum": -48,
+          "title": "Transpose",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "patternId",
+        "startTick"
+      ],
+      "title": "Placement",
+      "type": "object"
+    },
+    "ReverbEffect": {
+      "additionalProperties": false,
+      "properties": {
+        "damping": {
+          "default": 0.5,
+          "description": "1 = dark tail",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Damping",
+          "type": "number"
+        },
+        "decay": {
+          "default": 1.8,
+          "description": "seconds to fall 60 dB",
+          "maximum": 8.0,
+          "minimum": 0.1,
+          "title": "Decay",
+          "type": "number"
+        },
+        "mix": {
+          "default": 0.25,
+          "description": "0 = dry, 1 = all effect",
+          "maximum": 1.0,
+          "minimum": 0.0,
+          "title": "Mix",
+          "type": "number"
+        },
+        "predelayMs": {
+          "default": 15.0,
+          "maximum": 200.0,
+          "minimum": 0.0,
+          "title": "Predelayms",
+          "type": "number"
+        },
+        "type": {
+          "const": "reverb",
+          "default": "reverb",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "title": "ReverbEffect",
+      "type": "object"
+    },
+    "SamplerBinding": {
+      "additionalProperties": false,
+      "description": "Allowlisted sampled source pinned to the complete patch content.",
+      "properties": {
+        "patchId": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "title": "Patchid",
+          "type": "string"
+        },
+        "patchSha256": {
+          "pattern": "^[a-f0-9]{64}$",
+          "title": "Patchsha256",
+          "type": "string"
+        }
+      },
+      "required": [
+        "patchId",
+        "patchSha256"
+      ],
+      "title": "SamplerBinding",
+      "type": "object"
+    },
+    "Section": {
+      "additionalProperties": false,
+      "properties": {
+        "endTick": {
+          "minimum": 1,
+          "title": "Endtick",
+          "type": "integer"
+        },
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 50,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "startTick": {
+          "minimum": 0,
+          "title": "Starttick",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "startTick",
+        "endTick"
+      ],
+      "title": "Section",
+      "type": "object"
+    },
+    "Send": {
+      "additionalProperties": false,
+      "description": "A copy of the track's processed sound fed to a bus (after its effects, gain, pan).",
+      "properties": {
+        "busId": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "title": "Busid",
+          "type": "string"
+        },
+        "levelDb": {
+          "default": -6.0,
+          "maximum": 6.0,
+          "minimum": -60.0,
+          "title": "Leveldb",
+          "type": "number"
+        }
+      },
+      "required": [
+        "busId"
+      ],
+      "title": "Send",
+      "type": "object"
+    },
+    "SoundProfile": {
+      "additionalProperties": false,
+      "properties": {
+        "bankId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Bankid",
+          "type": "string"
+        },
+        "bankSha256": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Banksha256"
+        },
+        "profileId": {
+          "maxLength": 128,
+          "minLength": 1,
+          "title": "Profileid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "profileId",
+        "bankId"
+      ],
+      "title": "SoundProfile",
+      "type": "object"
+    },
+    "TempoChange": {
+      "additionalProperties": false,
+      "description": "A new tempo from ``tick`` on (a step; ramps are stored as dense steps).",
+      "properties": {
+        "tempoUsPerQuarter": {
+          "maximum": 6000000,
+          "minimum": 100000,
+          "title": "Tempousperquarter",
+          "type": "integer"
+        },
+        "tick": {
+          "minimum": 1,
+          "title": "Tick",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tick",
+        "tempoUsPerQuarter"
+      ],
+      "title": "TempoChange",
+      "type": "object"
+    },
+    "Timeline": {
+      "additionalProperties": false,
+      "properties": {
+        "loop": {
+          "$ref": "#/$defs/LoopRegion"
+        },
+        "meter": {
+          "$ref": "#/$defs/Meter"
+        },
+        "ppq": {
+          "default": 960,
+          "maximum": 15360,
+          "minimum": 24,
+          "title": "Ppq",
+          "type": "integer"
+        },
+        "tempoChanges": {
+          "items": {
+            "$ref": "#/$defs/TempoChange"
+          },
+          "maxItems": 4000,
+          "title": "Tempochanges",
+          "type": "array"
+        },
+        "tempoUsPerQuarter": {
+          "maximum": 6000000,
+          "minimum": 100000,
+          "title": "Tempousperquarter",
+          "type": "integer"
+        },
+        "totalTicks": {
+          "minimum": 1,
+          "title": "Totalticks",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tempoUsPerQuarter",
+        "meter",
+        "totalTicks"
+      ],
+      "title": "Timeline",
+      "type": "object"
+    },
+    "Tonality": {
+      "additionalProperties": false,
+      "properties": {
+        "displaySpelling": {
+          "title": "Displayspelling",
+          "type": "string"
+        },
+        "mode": {
+          "enum": [
+            "ionian",
+            "dorian",
+            "phrygian",
+            "lydian",
+            "mixolydian",
+            "aeolian",
+            "locrian"
+          ],
+          "title": "Mode",
+          "type": "string"
+        },
+        "requestedSpelling": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Requestedspelling"
+        },
+        "tonicPitchClass": {
+          "maximum": 11,
+          "minimum": 0,
+          "title": "Tonicpitchclass",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "tonicPitchClass",
+        "mode",
+        "displaySpelling"
+      ],
+      "title": "Tonality",
+      "type": "object"
+    },
+    "Track": {
+      "additionalProperties": false,
+      "properties": {
+        "audioClips": {
+          "items": {
+            "$ref": "#/$defs/AudioClip"
+          },
+          "maxItems": 256,
+          "title": "Audioclips",
+          "type": "array"
+        },
+        "automation": {
+          "$ref": "#/$defs/Automation"
+        },
+        "brightness": {
+          "default": 64,
+          "maximum": 127,
+          "minimum": 0,
+          "title": "Brightness",
+          "type": "integer"
+        },
+        "chorusSend": {
+          "default": 0,
+          "maximum": 127,
+          "minimum": 0,
+          "title": "Chorussend",
+          "type": "integer"
+        },
+        "effectAutomation": {
+          "items": {
+            "$ref": "#/$defs/EffectLane"
+          },
+          "title": "Effectautomation",
+          "type": "array"
+        },
+        "effects": {
+          "items": {
+            "discriminator": {
+              "mapping": {
+                "bitcrush": "#/$defs/BitcrushEffect",
+                "compressor": "#/$defs/CompressorEffect",
+                "delay": "#/$defs/DelayEffect",
+                "distortion": "#/$defs/DistortionEffect",
+                "eq": "#/$defs/EqEffect",
+                "filter": "#/$defs/FilterEffect",
+                "reverb": "#/$defs/ReverbEffect",
+                "width": "#/$defs/WidthEffect"
+              },
+              "propertyName": "type"
+            },
+            "oneOf": [
+              {
+                "$ref": "#/$defs/EqEffect"
+              },
+              {
+                "$ref": "#/$defs/CompressorEffect"
+              },
+              {
+                "$ref": "#/$defs/DelayEffect"
+              },
+              {
+                "$ref": "#/$defs/ReverbEffect"
+              },
+              {
+                "$ref": "#/$defs/DistortionEffect"
+              },
+              {
+                "$ref": "#/$defs/BitcrushEffect"
+              },
+              {
+                "$ref": "#/$defs/FilterEffect"
+              },
+              {
+                "$ref": "#/$defs/WidthEffect"
+              }
+            ]
+          },
+          "maxItems": 8,
+          "title": "Effects",
+          "type": "array"
+        },
+        "gainDb": {
+          "default": 0.0,
+          "maximum": 12.0,
+          "minimum": -60.0,
+          "title": "Gaindb",
+          "type": "number"
+        },
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "instrumentId": {
+          "pattern": "^[a-z0-9][a-z0-9_.-]{0,127}$",
+          "title": "Instrumentid",
+          "type": "string"
+        },
+        "isPercussion": {
+          "default": false,
+          "title": "Ispercussion",
+          "type": "boolean"
+        },
+        "mute": {
+          "default": false,
+          "title": "Mute",
+          "type": "boolean"
+        },
+        "name": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        },
+        "notes": {
+          "items": {
+            "$ref": "#/$defs/Note"
+          },
+          "title": "Notes",
+          "type": "array"
+        },
+        "output": {
+          "anyOf": [
+            {
+              "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "A bus id; null = the master mix",
+          "title": "Output"
+        },
+        "pan": {
+          "default": 0.0,
+          "maximum": 1.0,
+          "minimum": -1.0,
+          "title": "Pan",
+          "type": "number"
+        },
+        "placements": {
+          "items": {
+            "$ref": "#/$defs/Placement"
+          },
+          "title": "Placements",
+          "type": "array"
+        },
+        "releaseSeconds": {
+          "anyOf": [
+            {
+              "maximum": 2.0,
+              "minimum": 0.0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Releaseseconds"
+        },
+        "reverbSend": {
+          "default": 0,
+          "maximum": 127,
+          "minimum": 0,
+          "title": "Reverbsend",
+          "type": "integer"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "enum": [
+                "melody",
+                "countermelody",
+                "accompaniment",
+                "bass",
+                "pad",
+                "percussion"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Role"
+        },
+        "sampler": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SamplerBinding"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sends": {
+          "items": {
+            "$ref": "#/$defs/Send"
+          },
+          "maxItems": 8,
+          "title": "Sends",
+          "type": "array"
+        },
+        "solo": {
+          "default": false,
+          "title": "Solo",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "instrumentId"
+      ],
+      "title": "Track",
+      "type": "object"
+    },
+    "WidthEffect": {
+      "additionalProperties": false,
+      "properties": {
+        "amount": {
+          "default": 1.4,
+          "description": "0 = mono, 1 = unchanged, 2 = extra wide",
+          "maximum": 2.0,
+          "minimum": 0.0,
+          "title": "Amount",
+          "type": "number"
+        },
+        "type": {
+          "const": "width",
+          "default": "width",
+          "title": "Type",
+          "type": "string"
+        }
+      },
+      "title": "WidthEffect",
+      "type": "object"
+    }
+  },
+  "$id": "midimcp:score:1.11.0",
+  "additionalProperties": false,
+  "properties": {
+    "buses": {
+      "items": {
+        "$ref": "#/$defs/Bus"
+      },
+      "maxItems": 8,
+      "title": "Buses",
+      "type": "array"
+    },
+    "harmony": {
+      "items": {
+        "$ref": "#/$defs/HarmonyEvent"
+      },
+      "title": "Harmony",
+      "type": "array"
+    },
+    "markers": {
+      "items": {
+        "$ref": "#/$defs/Marker"
+      },
+      "title": "Markers",
+      "type": "array"
+    },
+    "metadata": {
+      "$ref": "#/$defs/Metadata"
+    },
+    "patterns": {
+      "items": {
+        "$ref": "#/$defs/Pattern"
+      },
+      "title": "Patterns",
+      "type": "array"
+    },
+    "projectId": {
+      "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$",
+      "title": "Projectid",
+      "type": "string"
+    },
+    "revision": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Revision",
+      "type": "integer"
+    },
+    "schemaVersion": {
+      "default": "1.11.0",
+      "title": "Schemaversion",
+      "type": "string"
+    },
+    "sections": {
+      "items": {
+        "$ref": "#/$defs/Section"
+      },
+      "title": "Sections",
+      "type": "array"
+    },
+    "soundProfile": {
+      "$ref": "#/$defs/SoundProfile"
+    },
+    "timeline": {
+      "$ref": "#/$defs/Timeline"
+    },
+    "tonality": {
+      "$ref": "#/$defs/Tonality"
+    },
+    "tracks": {
+      "items": {
+        "$ref": "#/$defs/Track"
+      },
+      "title": "Tracks",
+      "type": "array"
+    }
+  },
+  "required": [
+    "projectId",
+    "metadata",
+    "timeline",
+    "tonality",
+    "soundProfile"
+  ],
+  "title": "Score",
+  "type": "object"
+}

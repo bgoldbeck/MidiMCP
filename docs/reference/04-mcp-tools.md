@@ -230,6 +230,10 @@ It costs one render per track (cached), so use the estimate while writing and th
 
 `export_project` takes `loudness_lufs` (-30 to -5) for `wav` and `mp3`: the mix is measured and scaled to that integrated loudness, with the gain capped so the true peak stays at or under -1 dBTP. The file name gains `-16lufs` (for example) and the result has `loudness` (`targetLufs`, `measuredLufs`, `gainDb`, `resultLufs`, `truePeakDbtp`, `peakLimited`). The web API export accepts `loudnessLufs`. Common targets: -14 for streaming, -16 to -18 for game music.
 
+## Sound effects in songs (feature 56)
+
+`place_sfx` places a saved sound effect on a track as one-shot audio clips: `sfx_id`, `at_bars` (downbeats, 1-based) or `at_ticks`, optional `sfx_revision` (default: the latest, which the clips pin) and `gain_db`. It returns `clipIds`. Each clip plays the whole rendered sound from its start at its own pitch and length; tempo and preview speed move it, never stretch it. The track's `gainDb`, `pan` (balance), effect chain, output bus and sends apply to its clips; MIDI volume and pan lanes do not. `remove_sfx_clips` removes clips by `clip_ids` or every clip starting in `start_bar`..`end_bar`. `get_mix` lists each track's `audioClips`. Bar edits move clips like notes (a cut removes the clips that start in it; a copy copies them with new ids), and range locks protect clips that start inside them. `mix_snapshot` estimates list `audioClipsNotEstimated`; the rendered mode measures them. Clips are audio only: MIDI export leaves them out and warns `AUDIO_CLIPS_AUDIO_ONLY`. The web UI's overview marks each clip start with a flag.
+
 ## Tempo map (feature 23)
 
 `set_tempo_map` replaces the tempo changes: points by `bar` or `tick` with `bpm`; `rampToNext` glides in a straight line (in BPM) to the next point, stored as steps every beat (`resolution_ticks`). A point at bar 1 sets the starting tempo. Durations, renders, browser playback and MIDI export (`set_tempo` events, imported back) follow the map, and bar editing moves it with the music. Meter changes are not supported yet.

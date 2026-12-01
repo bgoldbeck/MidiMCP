@@ -456,6 +456,16 @@ def _check_automation(score: Score) -> list[Issue]:
                         track_id=track.id,
                     )
                 )
+        late_clips = [c for c in track.audio_clips if c.start_tick >= total]
+        if late_clips:
+            issues.append(
+                _error(
+                    "AUDIO_CLIP_OUTSIDE_TIMELINE",
+                    f"sound effect clip {late_clips[0].id!r} starts at tick "
+                    f"{late_clips[0].start_tick}, past totalTicks {total}",
+                    track_id=track.id,
+                )
+            )
         for lane, points in track.automation.lanes().items():
             late = [p for p in points if p.tick >= total]
             if late:
