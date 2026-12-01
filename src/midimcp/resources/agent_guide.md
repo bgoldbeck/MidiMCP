@@ -105,6 +105,10 @@ WAV/MP3 preserve sampled sound. MIDI exports use the fallback instrument and can
 
 Use these instead of rewriting notes by hand: `transpose_notes` (`scale_steps` keeps a line in key, for example 2 for a harmony a third above a copied melody), `shape_velocity` (a crescendo into a new section with `ramp_from`/`ramp_to`, accents on downbeats), `set_articulation` (legato for ringing plucked parts, staccato or portato for dances and pizzicato), `apply_swing` (same percent on every part of a groove) and `quantize_notes` (tighten timing). Quantize before `humanize_notes`, never after it.
 
+## Generating parts from the chord chart
+
+With a chord chart in place (write one, or `suggest_progression` then `set_arrangement` with its `mergedHarmony`), sketch the accompaniment with `voice_chords` (pads, strings, organ), `arpeggiate` (harp, music box, synth plucks) and `generate_bassline`, each on its own track. These are a starting point: then shape them with the editing tools and write the melody yourself. Use a different `seed` for a different take; keep `high` at or below 84.
+
 ## Checking notes against the chords
 
 After writing a section, run `check_against_chords`. Fix every `high` item: change the note, or `snap_to_scale` with `target="chord"` and `min_duration_ticks=480` so held notes move and quick passing tones stay. A `medium` non-chord tone that resolves by step is usually a good appoggiatura; keep it. Accompaniment parts should have a `chordToneShare` near 1.0; a melody around 0.6-0.85 is normal.

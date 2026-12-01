@@ -113,3 +113,16 @@ Pure functions live in `midimcp.music.edits`.
 - `snap_to_scale`: `target` `scale` (key and mode) or `chord` (sounding chord, scale where there is none); `min_duration_ticks` leaves passing tones; returns every move.
 
 Code: `midimcp.music.harmony` (also `parse_chord_symbol`: triads, 6, 7, maj7, m7, m7b5, dim7, 9, sus, add9, power chords, slash bass).
+
+## Generators from the chord chart (feature 43)
+
+Seeded and deterministic: the same song, settings and `seed` give the same notes. Pitched output stays at or below C6 (MIDI 84); a `high` above it is refused.
+
+| Tool | What it does |
+|---|---|
+| `suggest_progression` | Read-only chord chart in the song's key from a `mood` phrase pool (`heroic`, `calm`, `sad`, `mysterious`, `tense`, `town`), plus a colour phrase for dorian, mixolydian, lydian and phrygian. `ending` `turnaround` (last chord leads back to bar 1), `tonic` or `free`; 1 or 2 `chords_per_bar`. Returns `progression` and `mergedHarmony` (the existing chart with these bars replaced) for `set_arrangement` |
+| `voice_chords` | 2-5 voices per chord between `low` and `high`, each chord voiced nearest the last (smallest total movement, compact spread); `rhythm` `sustain`, `half`, `beats`, `offbeats` or `eighths` |
+| `arpeggiate` | One chord tone per `grid` step, `pattern` `up`, `down`, `updown`, `downup`, `broken` (1-3-2-4) or `random` (seeded, no repeats), across 1-3 `octaves`, restarting per chord |
+| `generate_bassline` | `style` `roots`, `pulse`, `root_fifth`, `octaves` or `walking` (quarter notes through chord and scale tones, approaching the next root by step); slash chords give the bass note; each root lands near the last bass note |
+
+The three writers replace the track's notes that start in the range (`replace=false` adds instead), respect locks, refuse percussion tracks and need a chord chart. Code: `midimcp.music.generators`.
