@@ -103,6 +103,19 @@ class SectionIn(BaseModel):
     endTick: int
 
 
+class PatternNoteIn(BaseModel):
+    pitch: int = Field(ge=0, le=127)
+    startTick: int = Field(ge=0, description="From the pattern start")
+    durationTicks: int = Field(ge=1)
+    velocity: int = Field(ge=1, le=127)
+
+
+class MarkerIn(BaseModel):
+    id: str = Field(description="Lowercase id, e.g. boss-enters")
+    tick: int = Field(ge=0)
+    label: str = Field(description="Shown in the editor and written as a MIDI cue point")
+
+
 class HarmonyIn(BaseModel):
     startTick: int
     durationTicks: int
@@ -1180,6 +1193,142 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
             start_tick=lo,
             end_tick=hi,
             to_tick=_bar_tick(score, to_bar),
+            operation_id=operation_id,
+        ).to_dict()
+
+    @server.tool()
+    @_tool_errors
+    def save_pattern(
+        project_id: str,
+        expected_revision: int,
+        pattern_id: Annotated[str, Field(description="Lowercase id, e.g. town-groove")],
+        name: str | None = None,
+        from_track_id: Annotated[
+            str | None, Field(description="Capture this track's notes in the bar range")
+        ] = None,
+        start_bar: RangeStartBar = None,
+        end_bar: RangeEndBar = None,
+        notes: Annotated[
+            list[PatternNoteIn] | None, Field(description="Or give the notes directly")
+        ] = None,
+        length_ticks: Annotated[
+            int | None, Field(ge=1, description="Pattern length; default = to the last note end")
+        ] = None,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Create or replace a reusable pattern (a clip): a riff, groove, fill or ostinato.
+        Replacing a pattern rewrites every placement of it, so one edit updates each repeat."""
+        lo = hi = None
+        if from_track_id is not None:
+            lo, hi = _range(service.get_project(project_id).score, start_bar, end_bar, None, None)
+        return service.save_pattern(
+            project_id,
+            expected_revision=expected_revision,
+            pattern_id=pattern_id,
+            name=name,
+            from_track_id=from_track_id,
+            start_tick=lo,
+            end_tick=hi,
+            notes=[n.model_dump() for n in notes] if notes is not None else None,
+            length_ticks=length_ticks,
+            operation_id=operation_id,
+        ).to_dict()
+
+    @server.tool()
+    @_tool_errors
+    def place_pattern(
+        project_id: str,
+        expected_revision: int,
+        track_id: str,
+        pattern_id: str,
+        at_bar: Annotated[int | None, Field(ge=1, description="Bar to start at")] = None,
+        at_tick: Annotated[int | None, Field(ge=0, description="Or an exact tick")] = None,
+        repeat: Annotated[int, Field(ge=1, le=256, description="Copies back to back")] = 1,
+        transpose: Annotated[int, Field(ge=-48, le=48, description="Semitones")] = 0,
+        replace: Annotated[
+            bool, Field(description="Clear the track's notes under the placement first")
+        ] = True,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Place a pattern on a track. The notes are written into the track and stay linked:
+        save_pattern later rewrites them. Hand edits to placed notes are replaced then; use
+        remove_placements with keep_notes to unlink first."""
+        score = service.get_project(project_id).score
+        if (at_bar is None) == (at_tick is None):
+            raise ToolError(
+                json.dumps({"code": "INVALID_RANGE", "message": "give at_bar or at_tick"})
+            )
+        start = at_tick if at_tick is not None else _bar_tick(score, at_bar)
+        result, placements = service.place_pattern(
+            project_id,
+            expected_revision=expected_revision,
+            track_id=track_id,
+            pattern_id=pattern_id,
+            start_tick=start,
+            transpose=transpose,
+            repeat=repeat,
+            replace=replace,
+            operation_id=operation_id,
+        )
+        return {**result.to_dict(), "placementIds": placements}
+
+    @server.tool()
+    @_tool_errors
+    def remove_placements(
+        project_id: str,
+        expected_revision: int,
+        placement_ids: list[str],
+        keep_notes: Annotated[
+            bool, Field(description="true = unlink (notes stay); false = delete the notes too")
+        ] = True,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Unlink placed patterns from their pattern, or remove them with their notes."""
+        return service.remove_placements(
+            project_id,
+            expected_revision=expected_revision,
+            placement_ids=placement_ids,
+            keep_notes=keep_notes,
+            operation_id=operation_id,
+        ).to_dict()
+
+    @server.tool()
+    @_tool_errors
+    def delete_pattern(
+        project_id: str,
+        expected_revision: int,
+        pattern_id: str,
+        keep_notes: Annotated[
+            bool, Field(description="true = placed notes stay as plain notes")
+        ] = True,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Delete a pattern and all its placements."""
+        return service.delete_pattern(
+            project_id,
+            expected_revision=expected_revision,
+            pattern_id=pattern_id,
+            keep_notes=keep_notes,
+            operation_id=operation_id,
+        ).to_dict()
+
+    @server.tool()
+    @_tool_errors
+    def set_markers(
+        project_id: str,
+        expected_revision: int,
+        markers: Annotated[
+            list[MarkerIn], Field(description="The full list; an empty list clears them")
+        ],
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Replace the song's point markers: named cues for the game or the composer
+        ("boss enters", "door opens", "climax"). Exported to MIDI as cue points and moved
+        by the bar editing tools."""
+        return service.set_markers(
+            project_id,
+            expected_revision=expected_revision,
+            markers=[m.model_dump() for m in markers],
             operation_id=operation_id,
         ).to_dict()
 

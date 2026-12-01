@@ -165,6 +165,18 @@ def _check_identity(score: Score) -> list[Issue]:
         issues.append(
             _error("SECTION_ID_DUPLICATE", f"section id {section_id!r} is used more than once")
         )
+    for marker_id in _duplicates(m.id for m in score.markers):
+        issues.append(
+            _error("MARKER_ID_DUPLICATE", f"marker id {marker_id!r} is used more than once")
+        )
+    placements = [p.id for t in score.tracks for p in t.placements]
+    for placement_id in _duplicates(placements):
+        issues.append(
+            _error(
+                "PLACEMENT_ID_DUPLICATE",
+                f"placement id {placement_id!r} is used more than once (ids are project-wide)",
+            )
+        )
     return issues
 
 
@@ -236,6 +248,14 @@ def _check_timeline(score: Score, brief: Brief) -> list[Issue]:
         [(s.start_tick, s.end_tick, s.label) for s in score.sections],
         total,
     )
+    for marker in score.markers:
+        if marker.tick >= total:
+            issues.append(
+                _error(
+                    "MARKER_OUT_OF_RANGE",
+                    f"marker {marker.label!r} at tick {marker.tick} is past the song end {total}",
+                )
+            )
     issues += _check_spans(
         "HARMONY",
         [(h.start_tick, h.start_tick + h.duration_ticks, h.symbol) for h in score.harmony],
