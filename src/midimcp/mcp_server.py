@@ -30,7 +30,7 @@ from midimcp.model.score import SamplerBinding, Score
 from midimcp.music import edits
 from midimcp.music.expression import ExpressionSettings, HumanizeSettings
 from midimcp.music.theory import TheoryError
-from midimcp.music.timing import bar_range
+from midimcp.music.timing import bar_range, ticks_per_bar
 from midimcp.render import RenderError
 from midimcp.sfx.mcp_tools import SFX_INSTRUCTIONS, register_sfx_tools, sfx_schema_hints
 from midimcp.soundbanks import DEFAULT_BANK_ID, SoundbankError
@@ -1046,6 +1046,142 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
         return service.check_against_chords(
             project_id, track_ids=track_ids, start_tick=lo, end_tick=hi, revision=revision
         )
+
+    def _span(project_id: str, section_id, start_bar, end_bar) -> tuple[Score, int, int]:
+        score = service.get_project(project_id).score
+        if section_id is not None:
+            if start_bar is not None or end_bar is not None:
+                raise ToolError(
+                    json.dumps(
+                        {
+                            "code": "INVALID_RANGE",
+                            "message": "give section_id or start_bar/end_bar, not both",
+                        }
+                    )
+                )
+            section = next((s for s in score.sections if s.id == section_id), None)
+            if section is None:
+                known = ", ".join(s.id for s in score.sections) or "none"
+                raise ToolError(
+                    json.dumps(
+                        {
+                            "code": "SECTION_NOT_FOUND",
+                            "message": f"no section {section_id!r} (sections: {known})",
+                        }
+                    )
+                )
+            return score, section.start_tick, section.end_tick
+        lo, hi = _range(score, start_bar, end_bar, None, None)
+        return score, lo, hi
+
+    def _bar_tick(score: Score, bar: int) -> int:
+        t = score.timeline
+        return (bar - 1) * ticks_per_bar(t.ppq, t.meter.numerator, t.meter.denominator)
+
+    @server.tool()
+    @_tool_errors
+    def insert_bars(
+        project_id: str,
+        expected_revision: int,
+        at_bar: Annotated[
+            int, Field(ge=1, description="New bars start here; song bars + 1 adds at the end")
+        ],
+        bars: Annotated[int, Field(ge=1, le=256)] = 1,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Insert empty bars. Everything from at_bar on (notes, automation, chords,
+        sections, loop) moves later; a chord or section that spans the point stretches."""
+        score = service.get_project(project_id).score
+        at = _bar_tick(score, at_bar)
+        return service.insert_bars(
+            project_id,
+            expected_revision=expected_revision,
+            at_tick=at,
+            length_ticks=_bar_tick(score, bars + 1),
+            operation_id=operation_id,
+        ).to_dict()
+
+    @server.tool()
+    @_tool_errors
+    def delete_bars(
+        project_id: str,
+        expected_revision: int,
+        section_id: Annotated[str | None, Field(description="Delete this section")] = None,
+        start_bar: Annotated[int | None, Field(ge=1, description="1-based, inclusive")] = None,
+        end_bar: Annotated[int | None, Field(ge=1, description="1-based, inclusive")] = None,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Cut bars (or a section) out of the song and close the gap. Notes ringing into
+        the cut are shortened; automation after the cut keeps its value."""
+        _, lo, hi = _span(project_id, section_id, start_bar, end_bar)
+        return service.delete_bars(
+            project_id,
+            expected_revision=expected_revision,
+            start_tick=lo,
+            end_tick=hi,
+            operation_id=operation_id,
+        ).to_dict()
+
+    @server.tool()
+    @_tool_errors
+    def duplicate_bars(
+        project_id: str,
+        expected_revision: int,
+        section_id: Annotated[str | None, Field(description="Copy this section")] = None,
+        start_bar: Annotated[int | None, Field(ge=1, description="1-based, inclusive")] = None,
+        end_bar: Annotated[int | None, Field(ge=1, description="1-based, inclusive")] = None,
+        to_bar: Annotated[
+            int | None,
+            Field(ge=1, description="Where the copy starts; omit = right after the original"),
+        ] = None,
+        mode: Annotated[
+            Literal["insert", "overwrite"],
+            Field(
+                description="insert pushes later music back; overwrite replaces what is there "
+                "(and grows the song if needed)"
+            ),
+        ] = "insert",
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Copy bars or a section, with every track's notes and automation and the chords.
+        Duplicating a whole section in insert mode adds a section entry for the copy."""
+        score, lo, hi = _span(project_id, section_id, start_bar, end_bar)
+        to = hi if to_bar is None else _bar_tick(score, to_bar)
+        return service.duplicate_bars(
+            project_id,
+            expected_revision=expected_revision,
+            start_tick=lo,
+            end_tick=hi,
+            to_tick=to,
+            mode=mode,
+            operation_id=operation_id,
+        ).to_dict()
+
+    @server.tool()
+    @_tool_errors
+    def move_bars(
+        project_id: str,
+        expected_revision: int,
+        to_bar: Annotated[
+            int,
+            Field(ge=1, description="Bar the material should start at, counted before the move"),
+        ],
+        section_id: Annotated[str | None, Field(description="Move this section")] = None,
+        start_bar: Annotated[int | None, Field(ge=1, description="1-based, inclusive")] = None,
+        end_bar: Annotated[int | None, Field(ge=1, description="1-based, inclusive")] = None,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Move bars or a section elsewhere in the song (the song length stays the same).
+        Example: a 4-bar intro at bars 1-4 moved to_bar 9 ends up at bars 5-8."""
+        score, lo, hi = _span(project_id, section_id, start_bar, end_bar)
+        return service.move_bars(
+            project_id,
+            expected_revision=expected_revision,
+            start_tick=lo,
+            end_tick=hi,
+            to_tick=_bar_tick(score, to_bar),
+            operation_id=operation_id,
+        ).to_dict()
 
     @server.tool()
     @_tool_errors

@@ -44,7 +44,7 @@ from midimcp.model.score import (
     is_valid_identifier,
     make_tonality,
 )
-from midimcp.music import edits, generators, harmony
+from midimcp.music import arrange, edits, generators, harmony
 from midimcp.music.expression import (
     ExpressionSettings,
     HumanizeSettings,
@@ -1373,6 +1373,148 @@ class CompositionService:
         )
 
     # ------------------------------------------------------------- structure
+
+    # ---------------------------------------------------------- bar editing
+
+    def _arrange(
+        self,
+        project_id: str,
+        expected_revision: int,
+        edit: Callable[[Score, arrange.NewId], Score],
+        author: Author,
+        operation_id: str | None,
+        summary: str,
+    ) -> OperationResult:
+        def change(score: Score, brief: Brief) -> tuple[Score, Brief, tuple[str, ...]]:
+            ids = _NoteIds(score)
+            try:
+                edited = edit(score, ids.next)
+                edited = Score.model_validate(edited.to_json_dict())
+            except (arrange.ArrangeError, ValidationError) as exc:
+                raise InvalidOperation(str(exc)) from exc
+            tracks = [_with(t, notes=_sorted(list(t.notes))) for t in edited.tracks]
+            return _with(edited, tracks=tracks), brief, tuple(ids.created)
+
+        return self._mutate(project_id, expected_revision, change, author, operation_id, summary)
+
+    def insert_bars(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        at_tick: int,
+        length_ticks: int,
+        author: Author = "agent",
+        operation_id: str | None = None,
+    ) -> OperationResult:
+        """Open empty time at ``at_tick``; later music, chords, sections and the loop move back."""
+        return self._arrange(
+            project_id,
+            expected_revision,
+            lambda score, _new: arrange.insert_space(score, at_tick, length_ticks),
+            author,
+            operation_id,
+            f"Inserted {length_ticks} ticks at {at_tick}",
+        )
+
+    def delete_bars(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        start_tick: int,
+        end_tick: int,
+        author: Author = "agent",
+        operation_id: str | None = None,
+    ) -> OperationResult:
+        """Cut ``[start_tick, end_tick)`` out of the song and close the gap."""
+        return self._arrange(
+            project_id,
+            expected_revision,
+            lambda score, _new: arrange.remove_span(score, start_tick, end_tick),
+            author,
+            operation_id,
+            f"Deleted [{start_tick}, {end_tick})",
+        )
+
+    def duplicate_bars(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        start_tick: int,
+        end_tick: int,
+        to_tick: int,
+        mode: arrange.Mode = "insert",
+        copy_section: bool = True,
+        author: Author = "agent",
+        operation_id: str | None = None,
+    ) -> OperationResult:
+        """Copy a range to ``to_tick``, inserting it (later music moves back) or overwriting.
+
+        With ``copy_section`` and insert mode, a range that is exactly one section gets
+        a new section entry for the copy (same label, id with ``-2``, ``-3``...).
+        """
+
+        def edit(score: Score, new_id: arrange.NewId) -> Score:
+            edited = arrange.duplicate(score, start_tick, end_tick, to_tick, mode, new_id)
+            source = next(
+                (
+                    s
+                    for s in score.sections
+                    if s.start_tick == start_tick and s.end_tick == end_tick
+                ),
+                None,
+            )
+            if not (copy_section and mode == "insert" and source is not None):
+                return edited
+            taken = {s.id for s in edited.sections}
+            n = 2
+            while f"{source.id}-{n}" in taken:
+                n += 1
+            copy = Section(
+                id=f"{source.id}-{n}",
+                label=source.label,
+                start_tick=to_tick,
+                end_tick=to_tick + end_tick - start_tick,
+            )
+            if any(
+                s.start_tick < copy.end_tick and s.end_tick > copy.start_tick
+                for s in edited.sections
+            ):
+                return edited  # pasted inside another section: leave the form as it is
+            sections = sorted([*edited.sections, copy], key=lambda s: s.start_tick)
+            return _with(edited, sections=sections)
+
+        return self._arrange(
+            project_id,
+            expected_revision,
+            edit,
+            author,
+            operation_id,
+            f"Duplicated [{start_tick}, {end_tick}) to {to_tick} ({mode})",
+        )
+
+    def move_bars(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        start_tick: int,
+        end_tick: int,
+        to_tick: int,
+        author: Author = "agent",
+        operation_id: str | None = None,
+    ) -> OperationResult:
+        """Move a range so it starts at ``to_tick`` (measured before the move)."""
+        return self._arrange(
+            project_id,
+            expected_revision,
+            lambda score, new_id: arrange.move(score, start_tick, end_tick, to_tick, new_id),
+            author,
+            operation_id,
+            f"Moved [{start_tick}, {end_tick}) to {to_tick}",
+        )
 
     def set_arrangement(
         self,

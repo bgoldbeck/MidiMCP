@@ -109,6 +109,10 @@ Game sound effects are separate from songs. Pick a template with `list_sfx_templ
 
 Use these instead of rewriting notes by hand: `transpose_notes` (`scale_steps` keeps a line in key, for example 2 for a harmony a third above a copied melody), `shape_velocity` (a crescendo into a new section with `ramp_from`/`ramp_to`, accents on downbeats), `set_articulation` (legato for ringing plucked parts, staccato or portato for dances and pizzicato), `apply_swing` (same percent on every part of a groove) and `quantize_notes` (tighten timing). Quantize before `humanize_notes`, never after it.
 
+## Changing the form
+
+Build a section once, then repeat it with `duplicate_bars` (`section_id="a"` copies section A right after itself, with its chords and automation) instead of rewriting notes. Use `insert_bars` for a pickup or a breakdown, `delete_bars` to tighten, and `move_bars` to reorder sections. After repeating a section, vary the copy (a new countermelody, a fill, a dynamic change) so it does not sound pasted.
+
 ## Generating parts from the chord chart
 
 With a chord chart in place (write one, or `suggest_progression` then `set_arrangement` with its `mergedHarmony`), sketch the accompaniment with `voice_chords` (pads, strings, organ), `arpeggiate` (harp, music box, synth plucks) and `generate_bassline`, each on its own track. These are a starting point: then shape them with the editing tools and write the melody yourself. Use a different `seed` for a different take; keep `high` at or below 84.
