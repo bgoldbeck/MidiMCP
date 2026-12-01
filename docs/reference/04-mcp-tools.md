@@ -217,6 +217,19 @@ Automatable parameters: filter `cutoffHz` (a sweep, rendered with short-time spe
 
 How it estimates: each note's harmonics roll off by instrument family (pipes darkest, synth leads and brass brightest), shifted by the track's `brightness`; drum notes map to kit-piece bands; velocity and `gainDb` set the level; static EQ and filter effects shape the bands. It does not hear reverb, automation or the sampled sources' real timbre. Code: `midimcp.mixmap`.
 
+## Rendered measurement and loudness targets (feature 52)
+
+`mix_snapshot` with `mode: "rendered"` renders the range (no decay tail) as the full mix and once per audible track (soloed, so buses and effects apply) and measures them (`midimcp.loudness`, ITU-R BS.1770-4):
+
+- `tracks`: measured `pan` (left/right balance), `width` (side vs mid energy), `lufs`, `truePeakDbtp`, plus `height` and `activity`.
+- `pockets`: real band levels in dB (mean power, full scale 1.0) in the same 31 bands.
+- `overlaps`: the same pair analysis on the measured audio per beat, using the measured pans.
+- `totals`: `integratedLufs` (400 ms blocks, -70 LUFS absolute and -10 LU relative gates), `shortTermMaxLufs`, `momentaryMaxLufs`, `samplePeakDbfs`, `truePeakDbtp` (4x oversampled), `bands`, `clippedSamples`.
+
+It costs one render per track (cached), so use the estimate while writing and the rendered mode to check.
+
+`export_project` takes `loudness_lufs` (-30 to -5) for `wav` and `mp3`: the mix is measured and scaled to that integrated loudness, with the gain capped so the true peak stays at or under -1 dBTP. The file name gains `-16lufs` (for example) and the result has `loudness` (`targetLufs`, `measuredLufs`, `gainDb`, `resultLufs`, `truePeakDbtp`, `peakLimited`). The web API export accepts `loudnessLufs`. Common targets: -14 for streaming, -16 to -18 for game music.
+
 ## Tempo map (feature 23)
 
 `set_tempo_map` replaces the tempo changes: points by `bar` or `tick` with `bpm`; `rampToNext` glides in a straight line (in BPM) to the next point, stored as steps every beat (`resolution_ticks`). A point at bar 1 sets the starting tempo. Durations, renders, browser playback and MIDI export (`set_tempo` events, imported back) follow the map, and bar editing moves it with the music. Meter changes are not supported yet.

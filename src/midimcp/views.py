@@ -99,10 +99,17 @@ def export_project(
     revision: int | None = None,
     speed: float = 1.0,
     bitrate: int = DEFAULT_MP3_BITRATE,
+    loudness_lufs: float | None = None,
 ) -> dict[str, Any]:
-    """Write an export into the project's exports folder and describe it."""
+    """Write an export into the project's exports folder and describe it.
+    ``loudness_lufs`` (WAV and MP3) normalises the mix to that integrated loudness."""
     if fmt not in EXPORT_FORMATS:
         raise ValueError(f"format must be one of {', '.join(EXPORT_FORMATS)}")
+    if loudness_lufs is not None:
+        if fmt not in {"wav", "mp3"}:
+            raise ValueError("a loudness target applies to wav and mp3 exports")
+        if not -30.0 <= loudness_lufs <= -5.0:
+            raise ValueError("loudness target must be between -30 and -5 LUFS")
     snap = (
         ctx.store.load_revision(project_id, revision)
         if revision is not None
@@ -139,20 +146,32 @@ def export_project(
             raise ValueError(f"bitrate must be one of {', '.join(map(str, MP3_BITRATES))}")
         result = ctx.renderer.render(snap.score, speed=speed)
         suffix = "" if speed == 1.0 else f"-x{speed:g}"
+        loudness = None
+        source = result.path
+        if loudness_lufs is not None:
+            suffix += f"{loudness_lufs:g}lufs"
+            source = exports / f".{stem}{suffix}.loud.wav"
+            loudness = _to_loudness(
+                result.path, loudness_lufs, source, ctx.renderer.profile.sample_rate
+            )
         if fmt == "wav":
             path = exports / f"{stem}{suffix}.wav"
-            path.write_bytes(result.path.read_bytes())
+            path.write_bytes(source.read_bytes())
         else:
             path = encode_mp3(
-                result.path,
+                source,
                 exports / f"{stem}{suffix}-{bitrate}k.mp3",
                 bitrate=bitrate,
                 title=snap.score.metadata.title,
                 comment=f"revision {snap.revision}",
             )
+        if source != result.path:
+            source.unlink()
     entry = export_entry(project_id, path, revision=snap.revision, fmt=fmt)
     if fmt in {"wav", "mp3"}:
         entry["clippedSamples"] = result.clipped_samples
+        if loudness is not None:
+            entry["loudness"] = loudness
         if result.clipped_samples > 0:
             entry["warnings"] = [
                 {
@@ -220,6 +239,117 @@ def _export_stems(
                 }
             )
     return path, stems
+
+
+def rendered_snapshot(
+    ctx: AppContext,
+    project_id: str,
+    *,
+    start_tick: int | None = None,
+    end_tick: int | None = None,
+    revision: int | None = None,
+) -> dict[str, Any]:
+    """``mix_snapshot`` measured from real renders: each audible track alone (soloed, so
+    buses and effects apply) and the full mix, over the range without a decay tail."""
+    import numpy as np
+
+    from midimcp.loudness import measure, slice_band_energy, stereo_image
+    from midimcp.mixmap import BANDS_HZ, find_overlaps
+    from midimcp.render import _read_float, tick_to_frame
+
+    snap = (
+        ctx.store.load_revision(project_id, revision)
+        if revision is not None
+        else ctx.store.load(project_id)
+    )
+    score = snap.score
+    t = score.timeline
+    lo = 0 if start_tick is None else start_tick
+    hi = t.total_ticks if end_tick is None else end_tick
+    if not 0 <= lo < hi <= t.total_ticks:
+        raise ValueError(f"range must satisfy 0 <= start < end <= {t.total_ticks}")
+    rate = ctx.renderer.profile.sample_rate
+    bar = ticks_per_bar(t.ppq, t.meter.numerator, t.meter.denominator)
+    first = tick_to_frame(lo, score, 1.0, rate)
+    bounds = [tick_to_frame(tick, score, 1.0, rate) - first for tick in [*range(lo, hi, t.ppq), hi]]
+    mix = ctx.renderer.render(score, start_tick=lo, end_tick=hi, tail=False)
+    tracks = [tr for tr in score.tracks if score.audible(tr) and tr.notes]
+    placement, pockets, energies, pans = [], {}, {}, {}
+    for track in tracks:
+        alone = score.model_copy(
+            update={
+                "tracks": [x.model_copy(update={"solo": x.id == track.id}) for x in score.tracks]
+            }
+        )
+        signal = _read_float(
+            ctx.renderer.render(alone, start_tick=lo, end_tick=hi, tail=False).path
+        )
+        measured = measure(signal, rate)
+        pan, width = stereo_image(signal)
+        pans[track.id] = pan
+        energies[track.id] = slice_band_energy(signal, bounds, rate)
+        heard = [n.pitch for n in track.notes if n.start_tick < hi and n.end_tick > lo]
+        active = np.count_nonzero(energies[track.id].sum(axis=1) > 1e-9)
+        placement.append(
+            {
+                "trackId": track.id,
+                "name": track.name,
+                "role": track.role,
+                "pan": pan,
+                "lufs": measured["integratedLufs"],
+                "truePeakDbtp": measured["truePeakDbtp"],
+                "height": None
+                if track.is_percussion or not heard
+                else round(sum(heard) / len(heard), 1),
+                "width": width,
+                "activity": round(float(active) / max(1, len(bounds) - 1), 2),
+            }
+        )
+        pockets[track.id] = measured["bandsDb"]
+    overlaps = find_overlaps(tracks, energies, lo, t.ppq, bar, pans=pans)
+    master = measure(_read_float(mix.path), rate)
+    return {
+        "projectId": project_id,
+        "revision": snap.revision,
+        "mode": "rendered",
+        "range": {"startTick": lo, "endTick": hi},
+        "bandsHz": list(BANDS_HZ),
+        "tracks": placement,
+        "pockets": pockets,
+        "overlaps": overlaps,
+        "totals": {
+            **{k: v for k, v in master.items() if k != "bandsDb"},
+            "bands": master["bandsDb"],
+            "clippedSamples": mix.clipped_samples,
+        },
+    }
+
+
+def _to_loudness(source: Path, target_lufs: float, dest: Path, rate: int) -> dict[str, Any]:
+    """Write ``source`` scaled to ``target_lufs`` (capped so true peak stays at or under
+    -1 dBTP) to ``dest`` and describe what was done."""
+    from midimcp.loudness import measure
+    from midimcp.render import _read_float, _write_float
+
+    signal = _read_float(source)
+    before = measure(signal, rate)
+    if before["integratedLufs"] <= -100:
+        raise ValueError("the render is silent; nothing to normalise")
+    gain = target_lufs - before["integratedLufs"]
+    ceiling = -1.0 - (before["truePeakDbtp"] + gain)
+    capped = ceiling < 0
+    if capped:
+        gain += ceiling
+    _write_float(dest, signal * 10 ** (gain / 20), rate)
+    after = measure(_read_float(dest), rate)
+    return {
+        "targetLufs": target_lufs,
+        "measuredLufs": before["integratedLufs"],
+        "gainDb": round(gain, 2),
+        "resultLufs": after["integratedLufs"],
+        "truePeakDbtp": after["truePeakDbtp"],
+        "peakLimited": capped,
+    }
 
 
 def export_entry(

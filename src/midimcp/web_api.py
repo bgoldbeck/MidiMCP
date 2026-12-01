@@ -769,6 +769,8 @@ def register_api(server: MCPServer, ctx: AppContext) -> None:
             revision = _int(data, "revision")
             speed = float(data.get("speed", 1.0))
             bitrate = _int(data, "bitrate") or DEFAULT_MP3_BITRATE
+            loudness = data.get("loudnessLufs")
+            loudness = None if loudness is None else float(loudness)
         except Exception as exc:
             return _error_response(exc)
         return await _call(
@@ -779,6 +781,7 @@ def register_api(server: MCPServer, ctx: AppContext) -> None:
             revision=revision,
             speed=speed,
             bitrate=bitrate,
+            loudness_lufs=loudness,
         )
 
     @route("/api/renders/{name}", ["GET"])

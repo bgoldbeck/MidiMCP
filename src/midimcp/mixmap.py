@@ -245,6 +245,54 @@ def _suggest(
     return out
 
 
+def find_overlaps(
+    tracks: list[Track],
+    energies: dict[str, np.ndarray],
+    lo: int,
+    slice_ticks: int,
+    bar: int,
+    pans: dict[str, float] | None = None,
+) -> list[dict[str, Any]]:
+    """Pairs of tracks whose (slice, band) energy coincides, worst first. ``pans``
+    overrides the tracks' pan settings (for measured audio)."""
+    pan = pans or {t.id: t.pan for t in tracks}
+    overlaps = []
+    for i, a in enumerate(tracks):
+        for b in tracks[i + 1 :]:
+            ea, eb = energies[a.id], energies[b.id]
+            shared = np.minimum(ea, eb)
+            quieter = min(float(ea.sum()), float(eb.sum()))
+            if quieter <= 0:
+                continue
+            separation = 1 - 0.5 * min(1.0, abs(pan[a.id] - pan[b.id]))
+            score_ = float(shared.sum()) / quieter * separation
+            if score_ < 0.3:
+                continue
+            band = int(np.argmax(shared.sum(axis=0)))
+            per_bar = {}
+            for index, value in enumerate(shared.sum(axis=1)):
+                number = (lo + index * slice_ticks) // bar + 1
+                per_bar[number] = per_bar.get(number, 0.0) + float(value)
+            worst = sorted(per_bar, key=per_bar.get, reverse=True)
+            peak_bar = per_bar[worst[0]]
+            hot = sorted(n for n in per_bar if per_bar[n] >= 0.5 * peak_bar)
+            target, other = sorted((a, b), key=lambda tr: _ROLE_RANK.get(tr.role, 4))[::-1]
+            overlaps.append(
+                {
+                    "tracks": [a.id, b.id],
+                    "severity": "high" if score_ >= 0.6 else "medium" if score_ >= 0.45 else "low",
+                    "score": round(score_, 2),
+                    "bandHz": BANDS_HZ[band],
+                    "bars": [hot[0], hot[-1]],
+                    "suggestions": _suggest(
+                        target, other, band, (hot[0], hot[-1]), abs(pan[a.id] - pan[b.id]) < 0.3
+                    ),
+                }
+            )
+    overlaps.sort(key=lambda o: o["score"], reverse=True)
+    return overlaps
+
+
 def snapshot(score: Score, lo: int, hi: int, *, slice_ticks: int | None = None) -> dict:
     """The estimate for ``[lo, hi)``; see the module docstring."""
     t = score.timeline
@@ -279,40 +327,7 @@ def snapshot(score: Score, lo: int, hi: int, *, slice_ticks: int | None = None) 
         )
         pockets[track.id] = [max(_FLOOR_DB, _db(v / full)) for v in per_band]
 
-    overlaps = []
-    for i, a in enumerate(tracks):
-        for b in tracks[i + 1 :]:
-            ea, eb = energies[a.id], energies[b.id]
-            shared = np.minimum(ea, eb)
-            quieter = min(float(ea.sum()), float(eb.sum()))
-            if quieter <= 0:
-                continue
-            separation = 1 - 0.5 * min(1.0, abs(a.pan - b.pan))
-            score_ = float(shared.sum()) / quieter * separation
-            if score_ < 0.3:
-                continue
-            band = int(np.argmax(shared.sum(axis=0)))
-            per_bar = {}
-            for index, value in enumerate(shared.sum(axis=1)):
-                number = (lo + index * slice_ticks) // bar + 1
-                per_bar[number] = per_bar.get(number, 0.0) + float(value)
-            worst = sorted(per_bar, key=per_bar.get, reverse=True)
-            peak_bar = per_bar[worst[0]]
-            hot = sorted(n for n in per_bar if per_bar[n] >= 0.5 * peak_bar)
-            target, other = sorted((a, b), key=lambda tr: _ROLE_RANK.get(tr.role, 4))[::-1]
-            overlaps.append(
-                {
-                    "tracks": [a.id, b.id],
-                    "severity": "high" if score_ >= 0.6 else "medium" if score_ >= 0.45 else "low",
-                    "score": round(score_, 2),
-                    "bandHz": BANDS_HZ[band],
-                    "bars": [hot[0], hot[-1]],
-                    "suggestions": _suggest(
-                        target, other, band, (hot[0], hot[-1]), abs(a.pan - b.pan) < 0.3
-                    ),
-                }
-            )
-    overlaps.sort(key=lambda o: o["score"], reverse=True)
+    overlaps = find_overlaps(tracks, energies, lo, slice_ticks, bar)
 
     totals = sum(energies.values(), np.zeros((1, len(BANDS_HZ)))).sum(axis=0)
     peak = float(totals.max()) or 1.0  # empty bands are judged against the loudest
