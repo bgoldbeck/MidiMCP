@@ -65,4 +65,8 @@ Templates expose plain controls (`size`, `heat`, `material`, `ring`, `surface`..
 
 ## Web API
 
-`GET /api/sfx-templates`, `GET|POST /api/sfx`, `GET|PATCH /api/sfx/{id}`, `GET /api/sfx/{id}/revisions`, `POST /api/sfx/{id}/render`, `POST /api/sfx/{id}/exports` (with `variations` for a pack), `GET /api/sfx/{id}/exports/{file}`, `GET /api/sfx-renders/{file}`. A browser tab is roadmap item 55.
+`GET /api/sfx-templates`, `GET|POST /api/sfx`, `GET|PATCH /api/sfx/{id}`, `GET /api/sfx/{id}/revisions`, `POST /api/sfx/{id}/render`, `POST /api/sfx/{id}/exports` (with `variations` for a pack), `GET /api/sfx/{id}/exports/{file}`, `GET /api/sfx-renders/{file}`.
+
+## Web UI
+
+The **Sound effects** tab (`#sfx`, `web/sfx-view.js`) lists saved sounds with search and a Retro/Realistic filter, and makes new ones from any template (grouped by style and category). An open sound shows its style, category, template and length, a player (each play renders through `POST /api/sfx/{id}/render`, cached, and shows the analysis line), one slider per template control (saved together as one revision with `expectedRevision`; the save button stays off until a value changes), **New take** (seed + 1; offered only when the sound uses noise, struck modes, pitch wander or reverb, since nothing else depends on the seed), WAV/MP3 download and a variation pack (1–12 takes, how different, WAV or MP3) with a player and link per take. Sounds without a template show no sliders. Edits from an AI client arrive live through `sfx.updated`.

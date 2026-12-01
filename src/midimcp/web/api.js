@@ -75,6 +75,19 @@ export class Api {
     return this.request("GET", `/api/instruments${q}`);
   }
   samplerPatches() { return this.request("GET", "/api/sampler-patches"); }
+  sfxTemplates() { return this.request("GET", "/api/sfx-templates"); }
+  sfxList({ style, search } = {}) {
+    const q = new URLSearchParams();
+    if (style) q.set("style", style);
+    if (search) q.set("search", search);
+    const qs = q.toString();
+    return this.request("GET", `/api/sfx${qs ? `?${qs}` : ""}`);
+  }
+  sfx(id) { return this.request("GET", `/api/sfx/${encodeURIComponent(id)}`); }
+  createSfx(body) { return this.request("POST", "/api/sfx", body); }
+  updateSfx(id, body) { return this.request("PATCH", `/api/sfx/${encodeURIComponent(id)}`, body); }
+  renderSfx(id, revision) { return this.request("POST", `/api/sfx/${encodeURIComponent(id)}/render`, { revision }); }
+  exportSfx(id, body) { return this.request("POST", `/api/sfx/${encodeURIComponent(id)}/exports`, body); }
   mix(id, { mode = "estimate", startBar, endBar } = {}) {
     const q = new URLSearchParams({ mode });
     if (startBar) q.set("startBar", startBar);

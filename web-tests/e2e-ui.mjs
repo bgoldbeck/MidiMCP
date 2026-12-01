@@ -263,6 +263,36 @@ try {
   step("templates: view chart, copy prompt over plain HTTP, duplicate, edit tempo, delete");
   await page.click("#tabs .tab[data-view=songs]");
 
+  // Sound effects tab: create from a template, play, tweak a control, new take, variations, download.
+  await page.click("#tabs .tab[data-view=sfx]");
+  await page.waitForSelector("#sfx-view:not([hidden])");
+  await waitText("#sfx-list", "No sounds yet");
+  await page.click("#sfx-templates button[data-template=realistic-fireball]");
+  await page.fill("#sfx-new-title", "Test Fireball");
+  await page.click("#sfx-create");
+  await waitText("#sfx-detail", "revision 1");
+  await page.waitForFunction(() => document.querySelector("#sfx-audio")?.src.includes("/api/sfx-renders/"), null, { timeout: 60000 });
+  await waitText("#sfx-analysis", "dBFS");
+  await waitText("#sfx-list", "Test Fireball");
+  if (!(await page.isDisabled("#sfx-apply"))) throw new Error("save enabled before any control changed");
+  await page.locator("#sfx-detail input[data-control=size]").fill("0.9");
+  await page.click("#sfx-apply");
+  await waitText("#sfx-detail", "revision 2");
+  if (await page.inputValue("#sfx-detail input[data-control=size]") !== "0.9") throw new Error("saved control not shown");
+  await page.click("#sfx-new-take");
+  await waitText("#sfx-detail", "revision 3");
+  await waitText("#sfx-analysis", "dBFS"); // our own save's live event must not wipe the rendered take
+  await page.fill("#sfx-var-count", "2");
+  await page.click("#sfx-make-pack");
+  await waitText("#sfx-status", "2 variations ready", 60000);
+  if (await page.locator("#sfx-var-list a[download]").count() !== 2) throw new Error("variation links missing");
+  const sfxDownload = page.waitForEvent("download");
+  await page.click("#sfx-download-wav");
+  if ((await sfxDownload).suggestedFilename() !== "test-fireball-r3.wav") throw new Error("sfx download name");
+  if (shot) await page.locator("#sfx-view").screenshot({ path: shot.replace(/\.png$/, "-sfx.png") });
+  step(`sound effects: create, play, control saved, new take, 2 variations, WAV download (${await text("#sfx-analysis")})`);
+  await page.click("#tabs .tab[data-view=songs]");
+
   // Help page: reachable from the header, recipes have Copy buttons, links back work.
   await page.click("#tabs a.tab[href='help.html']");
   await page.waitForURL(/help\.html$/);
