@@ -129,6 +129,10 @@ When several parts should share one space, make a bus (`set_bus` with a reverb a
 
 Movement makes a mix feel alive. `automate_curve` draws one in a call: a filter `cutoffHz` sweep (`exponential`, 200 to 8000 Hz) over the bar before a chorus, a `sine` on `pan` for a slow auto-pan, a `volume` or `expression` fade, a delay `mix` raised on the last note of a phrase (a "throw"), a width `amount` that opens up in the chorus.
 
+## Checking the mix
+
+Run `mix_snapshot` on the last few bars after a big change and on the whole song before you finish. Fix `high` overlaps first, using the suggestion it gives (they name the tool), then run it again. Two parts with the same height and pan are fighting even if the notes differ. Fill an empty band only when the song needs it.
+
 ## Patterns and markers
 
 For a groove, ostinato or drum beat that repeats, write it once, `save_pattern` it (from the track's bars), then `place_pattern` with `repeat`. To change every repeat, save the pattern again. To vary one repeat, `remove_placements` it with `keep_notes=true` and edit those notes. Use `set_markers` for cues the game cares about ("boss enters", "loop point").

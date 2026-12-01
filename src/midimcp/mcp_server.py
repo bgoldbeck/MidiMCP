@@ -1596,6 +1596,29 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
 
     @server.tool()
     @_tool_errors
+    def mix_snapshot(
+        project_id: str,
+        start_bar: RangeStartBar = None,
+        end_bar: RangeEndBar = None,
+        revision: int | None = None,
+    ) -> dict[str, Any]:
+        """Where each part sits in the mix, estimated from the notes (no render, instant):
+        per track pan, levelDb (relative), height (mean pitch), width, activity; its
+        frequency pockets (dB per third-octave band on the levelDb scale, -90 = nothing,
+        in bandsHz order); overlaps: pairs of parts crowding the same band at the same time, with
+        severity, the worst bars and suggested fixes (tool and arguments); totals with
+        empty bands. Run it on the last few bars after a change, or on the whole song
+        before finishing. Read-only."""
+        score = service.get_project(project_id).score
+        lo, hi = (
+            (None, None)
+            if start_bar is None and end_bar is None
+            else _range(score, start_bar, end_bar or start_bar, None, None)
+        )
+        return service.mix_snapshot(project_id, start_tick=lo, end_tick=hi, revision=revision)
+
+    @server.tool()
+    @_tool_errors
     def get_mix(project_id: str, revision: int | None = None) -> dict[str, Any]:
         """The mixer in one call: each track's gain, pan, mute, solo, whether it is heard,
         its note range, sends, effects, output bus and automation ranges, plus the buses

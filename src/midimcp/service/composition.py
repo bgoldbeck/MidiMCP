@@ -1046,6 +1046,29 @@ class CompositionService:
 
     # ------------------------------------------------------------ generators
 
+    def mix_snapshot(
+        self,
+        project_id: str,
+        *,
+        start_tick: int | None = None,
+        end_tick: int | None = None,
+        revision: int | None = None,
+    ) -> dict:
+        """Read-only mix estimate from the notes: placement, frequency pockets, overlaps."""
+        from midimcp.mixmap import snapshot
+
+        snap = (
+            self.store.load_revision(project_id, revision)
+            if revision is not None
+            else self.store.load(project_id)
+        )
+        total = snap.score.timeline.total_ticks
+        lo = 0 if start_tick is None else start_tick
+        hi = total if end_tick is None else end_tick
+        if not 0 <= lo < hi <= total:
+            raise InvalidRange(f"range must satisfy 0 <= start < end <= {total}")
+        return {"projectId": project_id, "revision": snap.revision, **snapshot(snap.score, lo, hi)}
+
     def get_mix(self, project_id: str, *, revision: int | None = None) -> dict:
         """Read-only mixer view: levels, pan, mute and solo, and automation ranges."""
         from midimcp.midi import gain_db_to_cc7, pan_to_cc10

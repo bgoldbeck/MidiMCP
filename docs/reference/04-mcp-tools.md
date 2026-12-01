@@ -206,6 +206,17 @@ Rendering: every track with effects, an output bus or sends renders as its own s
 
 Automatable parameters: filter `cutoffHz` (a sweep, rendered with short-time spectra), reverb, delay and bitcrush `mix`, distortion `drive` and `mix`, width `amount`. MIDI lanes from `automate_curve` are whole numbers with repeats dropped (they are steps). `set_effects` and `set_bus` keep a lane while the effect at its index keeps its type, and drop it otherwise. Insert, delete, duplicate and move bars carry effect lanes with the music.
 
+## Mix snapshot (feature 51)
+
+`mix_snapshot` (read-only; a bar range or the whole song) estimates the mix from the notes alone, instantly and without a render (`mode: "estimate"`):
+
+- `tracks`: per audible track `pan`, `levelDb` (relative: dB against one full-velocity note at 0 dB), `height` (mean pitch), `lowest`/`highest`, `width` (0-1, from sends and width/reverb effects), `activity` (share of beats sounding), `notes`. Together these are the mix map: x = pan, y = height, size = level.
+- `pockets`: per track, dB in each of 31 third-octave bands (`bandsHz`, 20 Hz to 20 kHz) on the same scale; -90 is nothing.
+- `overlaps`: pairs of parts whose energy shares bands at the same time (scaled down by pan separation), with `score`, `severity`, the busiest `bandHz`, the worst `bars`, and `suggestions` naming the tool and arguments (low cut, pan, octave move, darken). The suggestion targets the less important part by role.
+- `totals`: overall `levelDb`, `bands`, and `emptyBandsHz` (gaps between 40 Hz and 12.5 kHz).
+
+How it estimates: each note's harmonics roll off by instrument family (pipes darkest, synth leads and brass brightest), shifted by the track's `brightness`; drum notes map to kit-piece bands; velocity and `gainDb` set the level; static EQ and filter effects shape the bands. It does not hear reverb, automation or the sampled sources' real timbre. Code: `midimcp.mixmap`.
+
 ## Tempo map (feature 23)
 
 `set_tempo_map` replaces the tempo changes: points by `bar` or `tick` with `bpm`; `rampToNext` glides in a straight line (in BPM) to the next point, stored as steps every beat (`resolution_ticks`). A point at bar 1 sets the starting tempo. Durations, renders, browser playback and MIDI export (`set_tempo` events, imported back) follow the map, and bar editing moves it with the music. Meter changes are not supported yet.
