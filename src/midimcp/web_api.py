@@ -474,7 +474,7 @@ def register_api(server: MCPServer, ctx: AppContext) -> None:
             expected = _int(data, "expectedRevision", required=True)
             changes: dict[str, Any] = {}
             for key, field in (("name", "name"), ("gainDb", "gain_db"), ("pan", "pan"),
-                               ("mute", "mute"), ("sampler", "sampler"),
+                               ("mute", "mute"), ("solo", "solo"), ("sampler", "sampler"),
                                ("releaseSeconds", "release_seconds")):  # fmt: skip
                 if key in data:
                     changes[field] = data[key]

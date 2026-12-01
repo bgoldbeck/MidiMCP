@@ -44,7 +44,7 @@ def timing(score: Score) -> dict[str, Any]:
 
 def source_issues(ctx: AppContext, score: Score) -> list[Issue]:
     """Check assets needed by the audible notes, retaining GM only as MIDI fallback."""
-    audible = [track for track in score.tracks if not track.mute and track.notes]
+    audible = [track for track in score.tracks if score.audible(track) and track.notes]
     gm = [track for track in audible if track.sampler is None]
     issues = (
         sound_profile_issues(score.model_copy(update={"tracks": gm}), ctx.registry) if gm else []

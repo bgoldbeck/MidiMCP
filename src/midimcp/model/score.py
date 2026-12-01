@@ -1,4 +1,4 @@
-"""Canonical score document (schema 1.4.0; earlier 1.x documents load unchanged).
+"""Canonical score document (schema 1.5.0; earlier 1.x documents load unchanged).
 
 The score is the project's source of truth. Field names serialize as camelCase
 to match ``docs/reference/03-score-format.md``. Models enforce per-field
@@ -19,9 +19,10 @@ from midimcp.music.theory import MODES, normalize_mode, parse_note_name
 
 # 1.3.0 adds sustain automation and a sampled-track release override.
 # 1.4.0 adds reusable note patterns, their placements on tracks, and point markers.
-SCORE_SCHEMA_VERSION: Final = "1.4.0"
+# 1.5.0 adds track solo and volume (CC7) and pan (CC10) automation lanes.
+SCORE_SCHEMA_VERSION: Final = "1.5.0"
 SUPPORTED_SCORE_SCHEMA_VERSIONS: Final = frozenset(
-    {"1.0.0", "1.1.0", "1.2.0", "1.3.0", SCORE_SCHEMA_VERSION}
+    {"1.0.0", "1.1.0", "1.2.0", "1.3.0", "1.4.0", SCORE_SCHEMA_VERSION}
 )
 
 ID_PATTERN: Final = r"^[a-z0-9][a-z0-9_-]{0,63}$"
@@ -78,6 +79,9 @@ AUTOMATION_LANES: Final[dict[str, tuple[str, int, int, int]]] = {
     "modulation": ("CC1 modulation (vibrato depth, 0 = none)", 0, 127, 0),
     "sustain": ("CC64 sustain pedal (0-63 up, 64-127 down)", 0, 127, 0),
     "pitchBend": ("pitch bend (8191 = +2 semitones, -8192 = -2)", -8192, 8191, 0),
+    # Volume and pan rest at the track's own gainDb and pan (see resting_value).
+    "volume": ("CC7 channel volume (fades; 100 = about -4 dB)", 0, 127, 100),
+    "pan": ("CC10 pan (0 = left, 64 = centre, 127 = right)", 0, 127, 64),
 }
 
 
@@ -95,6 +99,8 @@ class Automation(ScoreModel):
     modulation: list[ControlPoint] = Field(default_factory=list)
     pitch_bend: list[ControlPoint] = Field(default_factory=list)
     sustain: list[ControlPoint] = Field(default_factory=list)
+    volume: list[ControlPoint] = Field(default_factory=list)
+    pan: list[ControlPoint] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _ordered_and_in_range(self) -> Automation:
@@ -114,11 +120,13 @@ class Automation(ScoreModel):
             "modulation": self.modulation,
             "pitchBend": self.pitch_bend,
             "sustain": self.sustain,
+            "volume": self.volume,
+            "pan": self.pan,
         }
 
     @property
     def is_empty(self) -> bool:
-        return not (self.expression or self.modulation or self.pitch_bend or self.sustain)
+        return not any(self.lanes().values())
 
 
 LANE_FIELDS: Final = {
@@ -126,6 +134,8 @@ LANE_FIELDS: Final = {
     "modulation": "modulation",
     "pitchBend": "pitch_bend",
     "sustain": "sustain",
+    "volume": "volume",
+    "pan": "pan",
 }
 
 
@@ -155,6 +165,7 @@ class Track(ScoreModel):
     gain_db: Annotated[float, Field(ge=-60.0, le=12.0)] = 0.0
     pan: Annotated[float, Field(ge=-1.0, le=1.0)] = 0.0
     mute: bool = False
+    solo: bool = False
     role: Literal[TRACK_ROLES] | None = None  # type: ignore[valid-type]
     notes: list[Note] = Field(default_factory=list)
     automation: Automation = Field(default_factory=Automation)
@@ -310,6 +321,14 @@ class Score(ScoreModel):
 
     def track(self, track_id: str) -> Track | None:
         return next((t for t in self.tracks if t.id == track_id), None)
+
+    @property
+    def solo_active(self) -> bool:
+        return any(t.solo for t in self.tracks)
+
+    def audible(self, track: Track) -> bool:
+        """Mute always silences; while any track is soloed only soloed tracks play."""
+        return not track.mute and (track.solo or not self.solo_active)
 
     def pattern(self, pattern_id: str) -> Pattern | None:
         return next((p for p in self.patterns if p.id == pattern_id), None)
