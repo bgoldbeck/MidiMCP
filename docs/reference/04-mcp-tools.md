@@ -96,3 +96,17 @@ Preview WAV may be inspected by audio-capable hosts; never promise AI listening 
 ## Sound effects (feature 54)
 
 Tools: `list_sfx_templates`, `get_sfx_template`, `create_sfx`, `list_sfx`, `get_sfx`, `list_sfx_revisions`, `update_sfx`, `update_sfx_layer`, `render_sfx`, `export_sfx`, `make_sfx_variations`; resource `midimcp://schema/sfx`. Same rules as songs: changes need `expected_revision`, revisions are immutable, renders are deterministic. Details in [10-sound-effects.md](10-sound-effects.md).
+
+## Piano-roll edit tools (feature 41)
+
+One revision per call, with the usual `expected_revision`, lock checks and optional `operation_id`; ranges by bars or ticks, default the whole song.
+
+| Tool | Does |
+|---|---|
+| `quantize_notes` | Snap starts (and optionally ends) toward `grid` (`1/4`...`1/32`, triplets `1/8t`, `1/16t`, or `grid_ticks`), `strength` 0-1 |
+| `apply_swing` | Delay off-beat eighths or sixteenths; `percent` 50 straight, 66.7 triplet, 75 dotted. Off notes keep their end |
+| `transpose_notes` | `semitones`, or `scale_steps` in the song's key and mode (chromatic notes keep their offset); refuses pitches outside 0-127 |
+| `shape_velocity` | `ramp_from`/`ramp_to` crescendo or decrescendo, `scale_percent`, accents on `downbeats`/`beats`/`offbeats`, clamped to `floor`/`ceiling` |
+| `set_articulation` | `legato` (until the next note, `max_legato_ticks` keeps rests), `tenuto`/`portato`/`staccato`/`staccatissimo` (95/75/50/25% of the gap), or `percent` of current length; never under 60 ticks |
+
+Pure functions live in `midimcp.music.edits`.

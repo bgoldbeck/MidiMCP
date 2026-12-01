@@ -27,6 +27,7 @@ from midimcp.midi import MidiExportError
 from midimcp.model.brief import Brief
 from midimcp.model.schema import brief_json_schema, score_json_schema
 from midimcp.model.score import SamplerBinding, Score
+from midimcp.music import edits
 from midimcp.music.expression import ExpressionSettings, HumanizeSettings
 from midimcp.music.theory import TheoryError
 from midimcp.music.timing import bar_range
@@ -146,6 +147,12 @@ def _range(score: Score, start_bar, end_bar, start_tick, end_tick) -> tuple[int,
             )
         )
     return start_tick, end_tick
+
+
+Grid = Literal["1/4", "1/8", "1/16", "1/32", "1/8t", "1/16t"]
+_GRID_SHARE = {"1/4": 1, "1/8": 2, "1/16": 4, "1/32": 8, "1/8t": 3, "1/16t": 6}
+RangeStartBar = Annotated[int | None, Field(description="1-based, inclusive; omit = whole song")]
+RangeEndBar = Annotated[int | None, Field(description="1-based, inclusive")]
 
 
 _EXPORT_NAME = re.compile(r"[^a-z0-9-]+")
@@ -761,6 +768,218 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
                 legato=legato,
                 breath_ticks=breath_ticks,
             ),
+            author="agent",
+            operation_id=operation_id,
+        ).to_dict()
+
+    def _grid(project_id: str, grid: str, grid_ticks: int | None) -> int:
+        if grid_ticks is not None:
+            return grid_ticks
+        ppq = service.get_project(project_id).score.timeline.ppq
+        return ppq // _GRID_SHARE[grid]
+
+    @server.tool()
+    @_tool_errors
+    def quantize_notes(
+        project_id: str,
+        expected_revision: int,
+        track_id: str,
+        grid: Annotated[Grid, Field(description="Note value; t = triplet")] = "1/16",
+        strength: Annotated[
+            float, Field(ge=0, le=1, description="1 = snap exactly; 0.5 = halfway, keeps feel")
+        ] = 1.0,
+        ends: Annotated[bool, Field(description="Also snap note ends")] = False,
+        grid_ticks: Annotated[
+            int | None, Field(ge=1, description="Exact grid in ticks; overrides grid")
+        ] = None,
+        start_bar: RangeStartBar = None,
+        end_bar: RangeEndBar = None,
+        start_tick: int | None = None,
+        end_tick: int | None = None,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Pull note starts toward a grid (tighten sloppy timing). Use before humanize_notes,
+        never after it, or the human feel is removed."""
+        lo, hi = _optional_range(project_id, start_bar, end_bar, start_tick, end_tick)
+        return service.quantize_notes(
+            project_id,
+            expected_revision=expected_revision,
+            track_id=track_id,
+            grid_ticks=_grid(project_id, grid, grid_ticks),
+            strength=strength,
+            ends=ends,
+            start_tick=lo,
+            end_tick=hi,
+            author="agent",
+            operation_id=operation_id,
+        ).to_dict()
+
+    @server.tool()
+    @_tool_errors
+    def apply_swing(
+        project_id: str,
+        expected_revision: int,
+        track_id: str,
+        percent: Annotated[
+            float,
+            Field(
+                ge=50, le=80, description="50 straight, 58 light shuffle, 66.7 triplet, 75 dotted"
+            ),
+        ] = 62.0,
+        grid: Annotated[
+            Literal["1/8", "1/16"], Field(description="Which notes swing: eighths or sixteenths")
+        ] = "1/8",
+        start_bar: RangeStartBar = None,
+        end_bar: RangeEndBar = None,
+        start_tick: int | None = None,
+        end_tick: int | None = None,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Swing the off-beat eighths (or sixteenths): each one moves later inside its pair.
+        Apply the same percent to every part that should groove together."""
+        lo, hi = _optional_range(project_id, start_bar, end_bar, start_tick, end_tick)
+        return service.apply_swing(
+            project_id,
+            expected_revision=expected_revision,
+            track_id=track_id,
+            grid_ticks=_grid(project_id, grid, None),
+            percent=percent,
+            start_tick=lo,
+            end_tick=hi,
+            author="agent",
+            operation_id=operation_id,
+        ).to_dict()
+
+    @server.tool()
+    @_tool_errors
+    def transpose_notes(
+        project_id: str,
+        expected_revision: int,
+        track_id: str,
+        semitones: Annotated[
+            int, Field(ge=-48, le=48, description="Chromatic shift (12 = octave)")
+        ] = 0,
+        scale_steps: Annotated[
+            int,
+            Field(
+                ge=-28,
+                le=28,
+                description="Shift by steps of the song's key and mode, staying in key "
+                "(2 = up a third); use instead of semitones",
+            ),
+        ] = 0,
+        start_bar: RangeStartBar = None,
+        end_bar: RangeEndBar = None,
+        start_tick: int | None = None,
+        end_tick: int | None = None,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Move a passage up or down. scale_steps makes diatonic copies (a third or sixth
+        above for a harmony line after duplicating notes). Keep pitched parts at or below
+        C6 (MIDI 84)."""
+        lo, hi = _optional_range(project_id, start_bar, end_bar, start_tick, end_tick)
+        return service.transpose_notes(
+            project_id,
+            expected_revision=expected_revision,
+            track_id=track_id,
+            semitones=semitones,
+            scale_steps=scale_steps,
+            start_tick=lo,
+            end_tick=hi,
+            author="agent",
+            operation_id=operation_id,
+        ).to_dict()
+
+    @server.tool()
+    @_tool_errors
+    def shape_velocity(
+        project_id: str,
+        expected_revision: int,
+        track_id: str,
+        ramp_from: Annotated[
+            int | None, Field(ge=1, le=127, description="Velocity at the first note")
+        ] = None,
+        ramp_to: Annotated[
+            int | None,
+            Field(ge=1, le=127, description="Velocity at the last note (higher = crescendo)"),
+        ] = None,
+        scale_percent: Annotated[
+            float, Field(ge=10, le=300, description="Scale every velocity (80 = softer)")
+        ] = 100.0,
+        accent: Annotated[
+            Literal["none", "downbeats", "beats", "offbeats"],
+            Field(description="Which notes get accent_amount added"),
+        ] = "none",
+        accent_amount: Annotated[int, Field(ge=-60, le=60)] = 12,
+        floor: Annotated[int, Field(ge=1, le=127)] = 1,
+        ceiling: Annotated[int, Field(ge=1, le=127)] = 127,
+        start_bar: RangeStartBar = None,
+        end_bar: RangeEndBar = None,
+        start_tick: int | None = None,
+        end_tick: int | None = None,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Dynamics for a passage: a crescendo or decrescendo ramp, overall scaling, and
+        accents on a pulse. For example a 4-bar swell into the B section: ramp_from 60,
+        ramp_to 100."""
+        lo, hi = _optional_range(project_id, start_bar, end_bar, start_tick, end_tick)
+        return service.shape_velocity(
+            project_id,
+            expected_revision=expected_revision,
+            track_id=track_id,
+            shape=edits.VelocityShape(
+                ramp_from=ramp_from,
+                ramp_to=ramp_to,
+                scale_percent=scale_percent,
+                accent=accent,
+                accent_amount=accent_amount,
+                floor=floor,
+                ceiling=ceiling,
+            ),
+            start_tick=lo,
+            end_tick=hi,
+            author="agent",
+            operation_id=operation_id,
+        ).to_dict()
+
+    @server.tool()
+    @_tool_errors
+    def set_articulation(
+        project_id: str,
+        expected_revision: int,
+        track_id: str,
+        style: Annotated[
+            Literal["legato", "tenuto", "portato", "staccato", "staccatissimo", "percent"],
+            Field(
+                description="legato = until the next note; tenuto/portato/staccato/"
+                "staccatissimo = 95/75/50/25% of the gap; percent = share of current length"
+            ),
+        ],
+        percent: Annotated[
+            float | None, Field(ge=5, le=400, description="Only for style percent")
+        ] = None,
+        max_legato_ticks: Annotated[
+            int | None,
+            Field(ge=1, description="legato only: longest a note may grow (keeps real rests)"),
+        ] = None,
+        start_bar: RangeStartBar = None,
+        end_bar: RangeEndBar = None,
+        start_tick: int | None = None,
+        end_tick: int | None = None,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Set note lengths by articulation. Plucked parts (harp, lute, guitar) usually want
+        legato so notes ring; pizzicato and dance tunes want staccato or portato."""
+        lo, hi = _optional_range(project_id, start_bar, end_bar, start_tick, end_tick)
+        return service.set_articulation(
+            project_id,
+            expected_revision=expected_revision,
+            track_id=track_id,
+            style=style,
+            percent=percent,
+            max_legato_ticks=max_legato_ticks,
+            start_tick=lo,
+            end_tick=hi,
             author="agent",
             operation_id=operation_id,
         ).to_dict()

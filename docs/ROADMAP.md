@@ -92,6 +92,19 @@ Plan: the "MidiMCP DAW and Sound Effects Plan" doc (2026-11-30). SFX are their o
 | 55 | ⬜ Sound effects tab in the web UI | `feature/sfx-library-tab` | Browse, play, create from template, tweak controls, download |
 | 56 | ⬜ SFX as one-shot clips in songs | `feature/sfx-clips-in-songs` | Place a rendered SFX on an FX track (needs audio clips in the score) |
 
+## Phase 7 — DAW features for agents
+
+Plan: the "MidiMCP DAW and Sound Effects Plan" doc (2026-11-30). Intent-level MCP tools first, since they give the biggest quality gain per line of code.
+
+| # | Feature | Branch | Delivers |
+|---|---|---|---|
+| 41 | ✅ Piano-roll edit tools for agents | `feature/note-edit-tools` | MCP `quantize_notes`, `apply_swing`, `transpose_notes` (semitones or diatonic scale steps), `shape_velocity` (ramps, scaling, accents), `set_articulation` (legato to staccatissimo) |
+| 42 | ⬜ Scale lock and chord-clash check | `feature/scale-lock-and-chord-check` | Per-track scale lock (off / warn / snap), `snap_to_scale`, `check_against_chords` |
+| 43 | ⬜ Chord, arpeggio and bassline generators | `feature/chord-arp-bass-generators` | `suggest_progression`, `voice_chords`, `arpeggiate`, `generate_bassline` from the chord chart |
+| 44 | ⬜ Section tools | `feature/section-tools` | Duplicate, move, insert and delete bars by section |
+| 45 | ⬜ Patterns (clips) and point markers | `feature/patterns-and-markers` | Reusable note patterns placed on tracks; markers |
+| 46 | ⬜ Solo, width, volume and pan automation | `feature/mix-controls` | `solo`, `width`, CC7/CC10 lanes, `get_mix` |
+
 ## Open decisions (owner input welcome, safe defaults used meanwhile)
 
 - Default SoundFont — needs listening test + license audit (feature 7).
