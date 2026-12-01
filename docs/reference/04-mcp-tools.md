@@ -106,3 +106,10 @@ One revision per call, with the usual `expected_revision`, lock checks and optio
 | `set_articulation` | `legato` (until the next note, `max_legato_ticks` keeps rests), `tenuto`/`portato`/`staccato`/`staccatissimo` (95/75/50/25% of the gap), or `percent` of current length; never under 60 ticks |
 
 Pure functions live in `midimcp.music.edits`.
+
+## Harmony checks (feature 42)
+
+- `check_against_chords` (read-only): `NON_CHORD_TONE` for notes starting on a beat, outside the sounding chord and at least half a beat long (`high` when a beat or longer and not stepping into a chord tone); `VOICE_CLASH` for two parts a minor second or major seventh apart (any octave) for a quarter beat or more where at least one note is outside the chord. Returns bar and beat, severity counts and each track's `chordToneShare`. Roman numerals win over symbols when both exist.
+- `snap_to_scale`: `target` `scale` (key and mode) or `chord` (sounding chord, scale where there is none); `min_duration_ticks` leaves passing tones; returns every move.
+
+Code: `midimcp.music.harmony` (also `parse_chord_symbol`: triads, 6, 7, maj7, m7, m7b5, dim7, 9, sus, add9, power chords, slash bass).

@@ -44,7 +44,7 @@ from midimcp.model.score import (
     is_valid_identifier,
     make_tonality,
 )
-from midimcp.music import edits
+from midimcp.music import edits, harmony
 from midimcp.music.expression import (
     ExpressionSettings,
     HumanizeSettings,
@@ -1020,6 +1020,71 @@ class CompositionService:
             operation_id,
             f"Set {style} articulation on {track_id!r}",
         )
+
+    def snap_to_scale(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        track_id: str,
+        target: Literal["scale", "chord"] = "scale",
+        min_duration_ticks: int = 0,
+        prefer: Literal["down", "up"] = "down",
+        start_tick: int = 0,
+        end_tick: int | None = None,
+        author: Author = "agent",
+        operation_id: str | None = None,
+    ) -> tuple[OperationResult, list[dict]]:
+        """Move out-of-key (or non-chord) notes to the nearest allowed pitch."""
+        moved: list[dict] = []
+
+        def edit(score: Score, notes: list[Note], lo: int, hi: int) -> list[Note]:
+            result, changes = harmony.snap_notes(
+                score,
+                notes,
+                start=lo,
+                end=hi,
+                target=target,
+                min_duration=min_duration_ticks,
+                prefer=prefer,
+            )
+            moved.extend(changes)
+            return result
+
+        result = self._edit_track(
+            project_id,
+            expected_revision,
+            track_id,
+            start_tick,
+            end_tick,
+            edit,
+            author,
+            operation_id,
+            f"Snapped {track_id!r} to the {target}",
+        )
+        return result, moved
+
+    def check_against_chords(
+        self,
+        project_id: str,
+        *,
+        track_ids: Sequence[str] | None = None,
+        start_tick: int = 0,
+        end_tick: int | None = None,
+        revision: int | None = None,
+    ) -> dict:
+        """Read-only: held non-chord tones and semitone clashes between parts."""
+        snap = (
+            self.store.load_revision(project_id, revision)
+            if revision is not None
+            else self.store.load(project_id)
+        )
+        lo, hi = _bounded_range(snap.score, start_tick, end_tick)
+        try:
+            report = harmony.check_against_chords(snap.score, track_ids=track_ids, start=lo, end=hi)
+        except ValueError as exc:
+            raise InvalidOperation(str(exc)) from exc
+        return {"projectId": project_id, "revision": snap.revision, **report}
 
     def shape_expression(
         self,

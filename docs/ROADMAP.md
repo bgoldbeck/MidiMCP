@@ -89,7 +89,7 @@ Plan: the "MidiMCP DAW and Sound Effects Plan" doc (2026-11-30). Intent-level MC
 | # | Feature | Branch | Delivers |
 |---|---|---|---|
 | 41 | ✅ Piano-roll edit tools for agents | `feature/note-edit-tools` | MCP `quantize_notes`, `apply_swing`, `transpose_notes` (semitones or diatonic scale steps), `shape_velocity` (ramps, scaling, accents), `set_articulation` (legato to staccatissimo) |
-| 42 | ⬜ Scale lock and chord-clash check | `feature/scale-lock-and-chord-check` | Per-track scale lock (off / warn / snap), `snap_to_scale`, `check_against_chords` |
+| 42 | ✅ Snap to scale and chord-clash check | `feature/scale-snap-and-chord-check` | `check_against_chords` (held non-chord tones, semitone clashes between parts, chord-tone share per track), `snap_to_scale` (to the key or the sounding chord, keeping short passing tones), chord-symbol parser. A persistent per-track scale lock is left for later: it needs a score schema change |
 | 43 | ⬜ Chord, arpeggio and bassline generators | `feature/chord-arp-bass-generators` | `suggest_progression`, `voice_chords`, `arpeggiate`, `generate_bassline` from the chord chart |
 | 44 | ⬜ Section tools | `feature/section-tools` | Duplicate, move, insert and delete bars by section |
 | 45 | ⬜ Patterns (clips) and point markers | `feature/patterns-and-markers` | Reusable note patterns placed on tracks; markers |
