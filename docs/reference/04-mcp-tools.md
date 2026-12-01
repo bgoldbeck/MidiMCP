@@ -226,7 +226,7 @@ How it estimates: each note's harmonics roll off by instrument family (pipes dar
 - `overlaps`: the same pair analysis on the measured audio per beat, using the measured pans.
 - `totals`: `integratedLufs` (400 ms blocks, -70 LUFS absolute and -10 LU relative gates), `shortTermMaxLufs`, `momentaryMaxLufs`, `samplePeakDbfs`, `truePeakDbtp` (4x oversampled), `bands`, `clippedSamples`.
 
-It costs one render per track (cached), so use the estimate while writing and the rendered mode to check.
+It costs one render per track (cached), so use the estimate while writing and the rendered mode to check. The web UI's **Mix** card draws either mode (map of pan, height, level and width with clash lines, a pockets grid, the overlap list) through `GET /api/projects/<id>/mix?mode=estimate|rendered&startBar=&endBar=`.
 
 `export_project` takes `loudness_lufs` (-30 to -5) for `wav` and `mp3`: the mix is measured and scaled to that integrated loudness, with the gain capped so the true peak stays at or under -1 dBTP. The file name gains `-16lufs` (for example) and the result has `loudness` (`targetLufs`, `measuredLufs`, `gainDb`, `resultLufs`, `truePeakDbtp`, `peakLimited`). The web API export accepts `loudnessLufs`. Common targets: -14 for streaming, -16 to -18 for game music.
 

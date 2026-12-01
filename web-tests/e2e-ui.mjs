@@ -68,6 +68,16 @@ try {
   await waitText("#bar", "1");
   step("pause/stop");
 
+  await page.waitForSelector("#mix-view ellipse[data-track]");
+  if (!(await page.locator("#mix-view .pockets tr[data-track]").count())) throw new Error("no frequency pockets row");
+  await page.fill("#mix-start", "1");
+  await page.fill("#mix-end", "2");
+  await page.click("#mix-measure");
+  await waitText("#mix-status", "measured from a render");
+  if (!/LUFS integrated/.test(await text("#mix-view .hint"))) throw new Error("measured totals missing");
+  step(`mix map: ${await text("#mix-view .hint")}`);
+  if (shot) await page.locator("#mix").screenshot({ path: shot.replace(/\.png$/, "-mix.png") });
+
   // Changing an instrument while playing re-renders and keeps playing from the same spot.
   await page.click("#play");
   await waitText("#player-state", "playing");
