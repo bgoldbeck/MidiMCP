@@ -44,7 +44,7 @@ from midimcp.model.score import (
     is_valid_identifier,
     make_tonality,
 )
-from midimcp.music import edits, harmony
+from midimcp.music import edits, generators, harmony
 from midimcp.music.expression import (
     ExpressionSettings,
     HumanizeSettings,
@@ -52,7 +52,7 @@ from midimcp.music.expression import (
     humanize,
     interpolate,
 )
-from midimcp.music.theory import scale_pitch_classes
+from midimcp.music.theory import TheoryError, scale_pitch_classes
 from midimcp.music.timing import DEFAULT_PPQ, bpm_to_tempo_us, ticks_per_bar
 from midimcp.service.diff import ChangeSummary, check_locks, summarize_changes
 from midimcp.service.errors import (
@@ -1019,6 +1019,179 @@ class CompositionService:
             author,
             operation_id,
             f"Set {style} articulation on {track_id!r}",
+        )
+
+    # ------------------------------------------------------------ generators
+
+    def suggest_progression(
+        self,
+        project_id: str,
+        *,
+        start_bar: int = 1,
+        bars: int | None = None,
+        mood: generators.Mood = "heroic",
+        chords_per_bar: int = 1,
+        ending: generators.Ending = "turnaround",
+        seed: int = 0,
+    ) -> dict:
+        """Read-only: a chord chart in the song's key, plus the whole chart with it merged in."""
+        snap = self.store.load(project_id)
+        score = snap.score
+        t = score.timeline
+        bar_len = ticks_per_bar(t.ppq, t.meter.numerator, t.meter.denominator)
+        song_bars = max(1, t.total_ticks // bar_len)
+        if not 1 <= start_bar <= song_bars:
+            raise InvalidRange(f"startBar must be 1-{song_bars}")
+        count = bars if bars is not None else song_bars - start_bar + 1
+        if start_bar + count - 1 > song_bars:
+            raise InvalidRange(f"the song has {song_bars} bars; resize it with set_arrangement")
+        try:
+            chart = generators.suggest_progression(
+                score,
+                start_bar=start_bar,
+                bars=count,
+                mood=mood,
+                chords_per_bar=chords_per_bar,
+                ending=ending,
+                seed=seed,
+            )
+        except (generators.GeneratorError, TheoryError) as exc:
+            raise InvalidOperation(str(exc)) from exc
+        lo, hi = (start_bar - 1) * bar_len, (start_bar - 1 + count) * bar_len
+        kept = [
+            h.to_json_dict()
+            for h in score.harmony
+            if h.start_tick + h.duration_ticks <= lo or h.start_tick >= hi
+        ]
+        merged = sorted(kept + chart, key=lambda h: h["startTick"])
+        return {
+            "projectId": project_id,
+            "revision": snap.revision,
+            "key": f"{score.tonality.display_spelling} {score.tonality.mode}",
+            "chart": " | ".join(c["symbol"] for c in chart),
+            "progression": chart,
+            "mergedHarmony": merged,
+        }
+
+    def _generate(
+        self,
+        project_id: str,
+        expected_revision: int,
+        track_id: str,
+        start_tick: int,
+        end_tick: int | None,
+        make: Callable[[Score, int, int], list[generators.Hit]],
+        replace: bool,
+        author: Author,
+        operation_id: str | None,
+        summary: str,
+    ) -> OperationResult:
+        def change(score: Score, brief: Brief) -> tuple[Score, Brief, tuple[str, ...]]:
+            track = _require_track(score, track_id)
+            if track.is_percussion:
+                raise InvalidOperation(f"track {track_id!r} is percussion; pick a pitched track")
+            lo, hi = _bounded_range(score, start_tick, end_tick)
+            try:
+                hits = make(score, lo, hi)
+            except (generators.GeneratorError, TheoryError) as exc:
+                raise InvalidOperation(str(exc)) from exc
+            ids = _NoteIds(score)
+            total = score.timeline.total_ticks
+            new = [
+                Note(
+                    id=ids.next(),
+                    pitch=h.pitch,
+                    start_tick=h.start_tick,
+                    duration_ticks=max(1, min(h.duration_ticks, total - h.start_tick)),
+                    velocity=h.velocity,
+                )
+                for h in hits
+            ]
+            kept = [n for n in track.notes if not (replace and lo <= n.start_tick < hi)]
+            updated = _with(track, notes=_sorted(kept + new))
+            return _replace_track(score, updated), brief, tuple(ids.created)
+
+        return self._mutate(project_id, expected_revision, change, author, operation_id, summary)
+
+    def voice_chords(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        track_id: str,
+        start_tick: int = 0,
+        end_tick: int | None = None,
+        replace: bool = True,
+        author: Author = "agent",
+        operation_id: str | None = None,
+        **settings: Any,
+    ) -> OperationResult:
+        """Write voice-led chords from the chord chart into a track."""
+        return self._generate(
+            project_id,
+            expected_revision,
+            track_id,
+            start_tick,
+            end_tick,
+            lambda score, lo, hi: generators.voice_chords(score, start=lo, end=hi, **settings),
+            replace,
+            author,
+            operation_id,
+            f"Voiced chords into {track_id!r}",
+        )
+
+    def arpeggiate(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        track_id: str,
+        start_tick: int = 0,
+        end_tick: int | None = None,
+        replace: bool = True,
+        author: Author = "agent",
+        operation_id: str | None = None,
+        **settings: Any,
+    ) -> OperationResult:
+        """Write an arpeggio of the chord chart into a track."""
+        return self._generate(
+            project_id,
+            expected_revision,
+            track_id,
+            start_tick,
+            end_tick,
+            lambda score, lo, hi: generators.arpeggiate(score, start=lo, end=hi, **settings),
+            replace,
+            author,
+            operation_id,
+            f"Arpeggiated chords into {track_id!r}",
+        )
+
+    def generate_bassline(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        track_id: str,
+        start_tick: int = 0,
+        end_tick: int | None = None,
+        replace: bool = True,
+        author: Author = "agent",
+        operation_id: str | None = None,
+        **settings: Any,
+    ) -> OperationResult:
+        """Write a bassline that follows the chord chart into a track."""
+        return self._generate(
+            project_id,
+            expected_revision,
+            track_id,
+            start_tick,
+            end_tick,
+            lambda score, lo, hi: generators.generate_bassline(score, start=lo, end=hi, **settings),
+            replace,
+            author,
+            operation_id,
+            f"Generated a {settings.get('style', 'root_fifth')} bassline in {track_id!r}",
         )
 
     def snap_to_scale(

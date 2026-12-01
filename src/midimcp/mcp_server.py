@@ -1049,6 +1049,180 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
 
     @server.tool()
     @_tool_errors
+    def suggest_progression(
+        project_id: str,
+        mood: Annotated[
+            Literal["heroic", "calm", "sad", "mysterious", "tense", "town"],
+            Field(description="Picks the phrase pool"),
+        ] = "heroic",
+        start_bar: Annotated[int, Field(ge=1, description="1-based first bar")] = 1,
+        bars: Annotated[
+            int | None, Field(ge=1, le=512, description="How many bars; omit = to the song end")
+        ] = None,
+        chords_per_bar: Annotated[int, Field(ge=1, le=2)] = 1,
+        ending: Annotated[
+            Literal["turnaround", "tonic", "free"],
+            Field(
+                description="turnaround = last chord leads back to bar 1 (for loops); "
+                "tonic = end at home; free = leave the phrase as picked"
+            ),
+        ] = "turnaround",
+        seed: Annotated[int, Field(description="Change it for a different chart")] = 0,
+    ) -> dict[str, Any]:
+        """Suggest a chord chart in the song's key and mode (dorian, mixolydian, lydian and
+        phrygian get a colour phrase). Read-only: pass mergedHarmony to set_arrangement's
+        harmony to use it; it keeps the chords outside these bars."""
+        return service.suggest_progression(
+            project_id,
+            start_bar=start_bar,
+            bars=bars,
+            mood=mood,
+            chords_per_bar=chords_per_bar,
+            ending=ending,
+            seed=seed,
+        )
+
+    @server.tool()
+    @_tool_errors
+    def voice_chords(
+        project_id: str,
+        expected_revision: int,
+        track_id: str,
+        low: Annotated[int, Field(ge=0, le=83, description="Lowest pitch (52 = E3)")] = 52,
+        high: Annotated[int, Field(ge=1, le=84, description="Highest pitch, at most C6 (84)")] = 76,
+        voices: Annotated[int, Field(ge=2, le=5)] = 3,
+        rhythm: Annotated[
+            Literal["sustain", "half", "beats", "offbeats", "eighths"],
+            Field(description="sustain holds each chord; the others restrike it"),
+        ] = "sustain",
+        velocity: Annotated[int, Field(ge=1, le=127)] = 72,
+        humanize: Annotated[int, Field(ge=0, le=20, description="Seeded velocity spread")] = 0,
+        seed: int = 0,
+        replace: Annotated[
+            bool, Field(description="true = clear the track's notes in the range first")
+        ] = True,
+        start_bar: RangeStartBar = None,
+        end_bar: RangeEndBar = None,
+        start_tick: int | None = None,
+        end_tick: int | None = None,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Write the chord chart into a track as voice-led chords: each chord takes the
+        voicing nearest the last one, so the inner voices move by step. Needs a chord
+        chart (set_arrangement harmony, or suggest_progression)."""
+        lo, hi = _optional_range(project_id, start_bar, end_bar, start_tick, end_tick)
+        return service.voice_chords(
+            project_id,
+            expected_revision=expected_revision,
+            track_id=track_id,
+            start_tick=lo,
+            end_tick=hi,
+            replace=replace,
+            operation_id=operation_id,
+            low=low,
+            high=high,
+            voices=voices,
+            rhythm=rhythm,
+            velocity=velocity,
+            humanize=humanize,
+            seed=seed,
+        ).to_dict()
+
+    @server.tool()
+    @_tool_errors
+    def arpeggiate(
+        project_id: str,
+        expected_revision: int,
+        track_id: str,
+        pattern: Annotated[
+            Literal["up", "down", "updown", "downup", "random", "broken"],
+            Field(description="broken = 1-3-2-4; random is seeded and never repeats a note"),
+        ] = "up",
+        grid: Grid = "1/16",
+        grid_ticks: Annotated[int | None, Field(ge=30, description="Overrides grid")] = None,
+        octaves: Annotated[int, Field(ge=1, le=3)] = 1,
+        low: Annotated[int, Field(ge=0, le=83, description="Lowest pitch (55 = G3)")] = 55,
+        high: Annotated[int, Field(ge=1, le=84, description="Highest pitch, at most C6 (84)")] = 79,
+        gate: Annotated[float, Field(ge=0.1, le=1.0, description="Share of each step")] = 0.85,
+        velocity: Annotated[int, Field(ge=1, le=127)] = 70,
+        humanize: Annotated[int, Field(ge=0, le=20)] = 0,
+        seed: int = 0,
+        replace: bool = True,
+        start_bar: RangeStartBar = None,
+        end_bar: RangeEndBar = None,
+        start_tick: int | None = None,
+        end_tick: int | None = None,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Write an arpeggio of each chord in the chart into a track, one chord tone per
+        grid step, restarting the pattern on each chord."""
+        lo, hi = _optional_range(project_id, start_bar, end_bar, start_tick, end_tick)
+        return service.arpeggiate(
+            project_id,
+            expected_revision=expected_revision,
+            track_id=track_id,
+            start_tick=lo,
+            end_tick=hi,
+            replace=replace,
+            operation_id=operation_id,
+            low=low,
+            high=high,
+            pattern=pattern,
+            rate_ticks=_grid(project_id, grid, grid_ticks),
+            octaves=octaves,
+            gate=gate,
+            velocity=velocity,
+            humanize=humanize,
+            seed=seed,
+        ).to_dict()
+
+    @server.tool()
+    @_tool_errors
+    def generate_bassline(
+        project_id: str,
+        expected_revision: int,
+        track_id: str,
+        style: Annotated[
+            Literal["roots", "pulse", "root_fifth", "octaves", "walking"],
+            Field(
+                description="roots = held; pulse = eighths; root_fifth = root then fifth each "
+                "half bar; octaves = eighths jumping an octave; walking = quarter notes that "
+                "step into the next chord"
+            ),
+        ] = "root_fifth",
+        low: Annotated[int, Field(ge=0, le=72, description="Lowest pitch (33 = A1)")] = 33,
+        high: Annotated[int, Field(ge=12, le=84, description="Highest pitch (55 = G3)")] = 55,
+        velocity: Annotated[int, Field(ge=1, le=127)] = 84,
+        humanize: Annotated[int, Field(ge=0, le=20)] = 0,
+        seed: int = 0,
+        replace: bool = True,
+        start_bar: RangeStartBar = None,
+        end_bar: RangeEndBar = None,
+        start_tick: int | None = None,
+        end_tick: int | None = None,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Write a bassline that follows the chord chart (slash chords give the bass note).
+        Each chord's root is placed near the last bass note so the line does not jump."""
+        lo, hi = _optional_range(project_id, start_bar, end_bar, start_tick, end_tick)
+        return service.generate_bassline(
+            project_id,
+            expected_revision=expected_revision,
+            track_id=track_id,
+            start_tick=lo,
+            end_tick=hi,
+            replace=replace,
+            operation_id=operation_id,
+            style=style,
+            low=low,
+            high=high,
+            velocity=velocity,
+            humanize=humanize,
+            seed=seed,
+        ).to_dict()
+
+    @server.tool()
+    @_tool_errors
     def shape_expression(
         project_id: str,
         expected_revision: int,
