@@ -25,7 +25,8 @@ from midimcp.music.theory import MODES, normalize_mode, parse_note_name
 # 1.8.0 adds a per-track audio effect chain (``effects``), applied to the track's stem.
 # 1.9.0 adds buses (effect returns and groups), track sends and output routing, and a
 # compressor sidechain source.
-SCORE_SCHEMA_VERSION: Final = "1.9.0"
+# 1.10.0 adds effect automation lanes on tracks and buses.
+SCORE_SCHEMA_VERSION: Final = "1.10.0"
 SUPPORTED_SCORE_SCHEMA_VERSIONS: Final = frozenset(
     {
         "1.0.0",
@@ -37,6 +38,7 @@ SUPPORTED_SCORE_SCHEMA_VERSIONS: Final = frozenset(
         "1.6.0",
         "1.7.0",
         "1.8.0",
+        "1.9.0",
         SCORE_SCHEMA_VERSION,
     }
 )
@@ -275,6 +277,57 @@ Effect = Annotated[
 MAX_EFFECTS_PER_TRACK: Final = 8
 
 
+# Effect parameters that can change over time: type -> param (JSON name) -> (low, high).
+AUTOMATABLE_EFFECT_PARAMS: Final[dict[str, dict[str, tuple[float, float]]]] = {
+    "filter": {"cutoffHz": (20.0, 20_000.0)},
+    "reverb": {"mix": (0.0, 1.0)},
+    "delay": {"mix": (0.0, 1.0)},
+    "distortion": {"drive": (0.0, 1.0), "mix": (0.0, 1.0)},
+    "bitcrush": {"mix": (0.0, 1.0)},
+    "width": {"amount": (0.0, 2.0)},
+}
+
+
+class EffectPoint(ScoreModel):
+    tick: NonNegativeTick
+    value: float
+
+
+class EffectLane(ScoreModel):
+    """One effect parameter over time. Values glide in a straight line between points
+    (cutoff glides evenly in pitch) and hold before the first and after the last."""
+
+    effect: Annotated[int, Field(ge=0, lt=8, description="Index in the effect chain")]
+    param: str
+    points: list[EffectPoint] = Field(min_length=1, max_length=4096)
+
+    @model_validator(mode="after")
+    def _increasing(self) -> EffectLane:
+        for a, b in itertools.pairwise(self.points):
+            if b.tick <= a.tick:
+                raise ValueError("effect lane points must have strictly increasing ticks")
+        return self
+
+
+def _check_effect_lanes(owner: str, effects: list, lanes: list[EffectLane]) -> None:
+    seen = set()
+    for lane in lanes:
+        if lane.effect >= len(effects):
+            raise ValueError(f"{owner!r} effect lane names effect {lane.effect}, past the chain")
+        kind = effects[lane.effect].type
+        params = AUTOMATABLE_EFFECT_PARAMS.get(kind, {})
+        if lane.param not in params:
+            choices = ", ".join(params) or "nothing"
+            raise ValueError(f"{owner!r} {kind} can automate {choices}, not {lane.param!r}")
+        low, high = params[lane.param]
+        for point in lane.points:
+            if not low <= point.value <= high:
+                raise ValueError(f"{kind} {lane.param} value {point.value} must be {low}..{high}")
+        if (lane.effect, lane.param) in seen:
+            raise ValueError(f"{owner!r} has two lanes for effect {lane.effect} {lane.param}")
+        seen.add((lane.effect, lane.param))
+
+
 class Send(ScoreModel):
     """A copy of the track's processed sound fed to a bus (after its effects, gain, pan)."""
 
@@ -289,8 +342,14 @@ class Bus(ScoreModel):
     id: Identifier
     name: Annotated[str, Field(min_length=1, max_length=100)]
     effects: list[Effect] = Field(default_factory=list, max_length=MAX_EFFECTS_PER_TRACK)
+    effect_automation: list[EffectLane] = Field(default_factory=list)
     gain_db: Annotated[float, Field(ge=-60.0, le=12.0)] = 0.0
     mute: bool = False
+
+    @model_validator(mode="after")
+    def _lanes_fit_chain(self) -> Bus:
+        _check_effect_lanes(self.id, self.effects, self.effect_automation)
+        return self
 
 
 MAX_BUSES: Final = 8
@@ -328,10 +387,16 @@ class Track(ScoreModel):
     release_seconds: Annotated[float, Field(ge=0.0, le=2.0)] | None = None
     placements: list[Placement] = Field(default_factory=list)
     effects: list[Effect] = Field(default_factory=list, max_length=MAX_EFFECTS_PER_TRACK)
+    effect_automation: list[EffectLane] = Field(default_factory=list)
     output: Annotated[
         str | None, Field(pattern=ID_PATTERN, description="A bus id; null = the master mix")
     ] = None
     sends: list[Send] = Field(default_factory=list, max_length=MAX_BUSES)
+
+    @model_validator(mode="after")
+    def _lanes_fit_chain(self) -> Track:
+        _check_effect_lanes(self.id, self.effects, self.effect_automation)
+        return self
 
     @model_validator(mode="after")
     def _release_requires_sampler(self) -> Track:
