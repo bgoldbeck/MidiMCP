@@ -101,6 +101,10 @@ WAV/MP3 preserve sampled sound. MIDI exports use the fallback instrument and can
 
 `list_projects` shows which songs the user starred (`favorite`) and which of their collections hold each song; `list_collections` lists the collections. When the user asks ("put it in my Town themes"), call `add_to_collection` with the collection's name. Only the user creates, renames or deletes collections and stars songs; if the collection does not exist, tell them to make it with **+ Collection** in the web UI.
 
+## Sound effects
+
+Game sound effects are separate from songs. Pick a template with `list_sfx_templates`: style `retro` for 8-bit and 16-bit chip sounds that match the retro songs, `realistic` for natural game sounds. `create_sfx` with `template_id` and plain `controls` (for example `realistic-fireball` with `size` 0.8 and `heat` 0.7), then `render_sfx` and read the analysis: `durationSeconds`, `attackSeconds`, `spectralCentroidHz` (brightness) and `bands` (where the energy sits). Adjust with `update_sfx(controls=...)`, or edit one layer with `update_sfx_layer` (frequency, pitch points, envelope, filter). Changing controls rebuilds the layers from the template, so make hand edits last. For sounds that repeat in a game (hits, footsteps, pickups), `make_sfx_variations` exports several takes. Describe sounds by their numbers; never claim you listened.
+
 ## Editing tools
 
 Use these instead of rewriting notes by hand: `transpose_notes` (`scale_steps` keeps a line in key, for example 2 for a harmony a third above a copied melody), `shape_velocity` (a crescendo into a new section with `ramp_from`/`ramp_to`, accents on downbeats), `set_articulation` (legato for ringing plucked parts, staccato or portato for dances and pizzicato), `apply_swing` (same percent on every part of a groove) and `quantize_notes` (tighten timing). Quantize before `humanize_notes`, never after it.
