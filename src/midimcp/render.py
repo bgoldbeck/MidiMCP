@@ -234,7 +234,7 @@ class Renderer:
         issues = sound_profile_issues(score, self.registry)
         if issues:
             raise RenderBlocked("soundbank problems prevent rendering", issues)
-        if not any(t.notes for t in score.tracks if include_muted or not t.mute):
+        if not any(t.notes for t in score.tracks if include_muted or score.audible(t)):
             raise RenderBlocked("nothing to render: no audible notes")
 
         with_tail = (end == total) if tail is None else tail
@@ -278,7 +278,7 @@ class Renderer:
         return hashlib.sha256(canonical_json_bytes(payload)).hexdigest()[:40]
 
     def _render_sampled(self, score, speed, start, end, include_muted, tail):
-        audible = [t for t in score.tracks if t.notes and (include_muted or not t.mute)]
+        audible = [t for t in score.tracks if t.notes and (include_muted or score.audible(t))]
         if not any(t.notes for t in audible):
             raise RenderBlocked("nothing to render: no audible notes")
         gm_tracks = [t for t in audible if not getattr(t, "sampler", None)]

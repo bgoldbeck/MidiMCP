@@ -155,3 +155,11 @@ Copies get new note ids. Locks are enforced: shifting locked material is refused
 | `set_markers` | Replace the song's point markers (`id`, `tick`, `label`), exported to MIDI as cue markers and imported back |
 
 Placed notes are real notes, so playback, export and the checking tools need nothing special. A pattern edit replaces hand edits to placed notes; unlink first to keep them. Bar editing moves placements and markers with the music. Code: `midimcp.music.patterns`.
+
+## Mixer (feature 46)
+
+- `update_track` takes `solo`: while any track is soloed, only soloed tracks play and render (mute still wins). Full MIDI export keeps every track.
+- `set_automation` lanes `volume` (CC7, fades over a section) and `pan` (CC10, movement); they start from the track's `gainDb` and `pan`, export to MIDI and import back.
+- `get_mix` (read-only): each track's gain, pan, mute, solo, whether it is heard, note range, and its volume, pan and expression automation ranges.
+
+Stereo `width` waits for per-track stems (roadmap 20): the GM tracks render in one synth pass, so there is no per-track stereo signal to widen yet.

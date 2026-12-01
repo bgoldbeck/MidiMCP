@@ -314,7 +314,7 @@ def test_set_automation_ramps_and_errors(service: CompositionService) -> None:
         (480, 0),
     ]
     cases = [
-        dict(lane="volume", points=[]),
+        dict(lane="filter", points=[]),
         dict(lane="expression", points=[{"tick": 0, "value": 200}]),
         dict(lane="expression", points=[{"tick": 0, "value": 1}, {"tick": 0, "value": 2}]),
         dict(lane="expression", points=[{"tick": 0, "value": 1.5}]),

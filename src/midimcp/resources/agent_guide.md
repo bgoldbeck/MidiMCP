@@ -113,6 +113,10 @@ Use these instead of rewriting notes by hand: `transpose_notes` (`scale_steps` k
 
 Build a section once, then repeat it with `duplicate_bars` (`section_id="a"` copies section A right after itself, with its chords and automation) instead of rewriting notes. Use `insert_bars` for a pickup or a breakdown, `delete_bars` to tighten, and `move_bars` to reorder sections. After repeating a section, vary the copy (a new countermelody, a fill, a dynamic change) so it does not sound pasted.
 
+## Mixing moves
+
+Use `get_mix` to see levels and pans in one call. Fade a part in or out with `set_automation` lane `volume` (CC7) and move it across the stereo field with lane `pan`; keep `expression` for phrasing inside a part. `solo` is for checking a part on its own: turn it off again before you finish.
+
 ## Patterns and markers
 
 For a groove, ostinato or drum beat that repeats, write it once, `save_pattern` it (from the track's bars), then `place_pattern` with `repeat`. To change every repeat, save the pattern again. To vary one repeat, `remove_placements` it with `keep_notes=true` and edit those notes. Use `set_markers` for cues the game cares about ("boss enters", "loop point").

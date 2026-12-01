@@ -451,7 +451,7 @@ function renderOverview(view) {
       root.append(svg("rect", {
         class: "note", x: x(note.startTick), y: ny, rx: 1,
         width: Math.max(1.5, (note.durationTicks / totalTicks) * plot), height: 6,
-        fill: track.mute ? "#5a5047" : COLORS[index % COLORS.length],
+        fill: track.mute || (view.score.tracks.some(t => t.solo) && !track.solo) ? "#5a5047" : COLORS[index % COLORS.length],
       }));
     }
   });
@@ -519,6 +519,11 @@ function renderTracks(view) {
       "aria-label": `Mute ${track.name}`,
       onchange: (e) => saveTrack(track.id, { mute: e.target.checked }),
     });
+    const solo = el("input", {
+      type: "checkbox", checked: track.solo, disabled: wholeLock,
+      "aria-label": `Solo ${track.name}`,
+      onchange: (e) => saveTrack(track.id, { solo: e.target.checked }),
+    });
     return el("tr", { "data-track": track.id },
       el("td", {},
         el("span", { class: `swatch c${index % COLORS.length}` }),
@@ -531,13 +536,14 @@ function renderTracks(view) {
         track.sampler ? el("small", {class:"hint",text:patch?.description || "Sampled sound is preserved in WAV/MP3. MIDI uses the fallback instrument."}) : null),
       el("td", {}, volume, db, resetButton(track, "volume", wholeLock)),
       el("td", {}, mute),
+      el("td", {}, solo),
       el("td", {}, `${track.notes.length} `, el("button", {
         class: "secondary small", text: "Edit notes", "aria-label": `Edit notes in ${track.name}`,
         onclick: () => showEditor(track.id),
       })),
       el("td", {}, resetButton(track, "all", wholeLock)));
   });
-  if (!rows.length) rows.push(el("tr", {}, el("td", { colspan: 6, class: "hint", text: "No tracks yet." })));
+  if (!rows.length) rows.push(el("tr", {}, el("td", { colspan: 7, class: "hint", text: "No tracks yet." })));
   $("track-rows").replaceChildren(...rows);
   const allowed = view.brief.allowedInstrumentIds;
   const names = (allowed || []).map((id) => state.instruments.find((i) => i.id === id)?.name || id);

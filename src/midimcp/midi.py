@@ -124,7 +124,7 @@ def score_to_midi(
     score: Score, *, include_muted: bool = False, tail_ticks: int = 0
 ) -> mido.MidiFile:
     """Build a MIDI file. ``tail_ticks`` extends every track's end (render decay tail)."""
-    tracks = [t for t in score.tracks if include_muted or not t.mute]
+    tracks = [t for t in score.tracks if include_muted or score.audible(t)]
     channels = _assign_channels(score, tracks)
     timeline = score.timeline
     end = timeline.total_ticks + max(0, tail_ticks)
@@ -238,7 +238,7 @@ def score_to_midi(
     return midi
 
 
-_LANE_CC: Final = {"expression": 11, "modulation": 1, "sustain": 64}
+_LANE_CC: Final = {"expression": 11, "modulation": 1, "sustain": 64, "volume": 7, "pan": 10}
 _CC_LANE: Final = {controller: lane for lane, controller in _LANE_CC.items()}
 
 
@@ -329,10 +329,10 @@ def import_midi_bytes(
             elif kind == "program_change":
                 state.program = message.program
                 state.channel = message.channel
-            elif kind == "control_change" and message.control == 7:
-                state.volume = message.value
-            elif kind == "control_change" and message.control == 10:
-                state.pan = message.value
+            elif kind == "control_change" and message.control == 7 and state.volume is None:
+                state.volume = message.value  # the first value is the track's gain
+            elif kind == "control_change" and message.control == 10 and state.pan is None:
+                state.pan = message.value  # the first value is the track's pan
             elif kind == "control_change" and message.control in _CC_LANE:
                 lane = _CC_LANE[message.control]
                 curves.setdefault(message.channel, {}).setdefault(lane, []).append(
@@ -397,7 +397,15 @@ def import_midi_bytes(
                 gain_db=cc7_to_gain_db(state.volume) if state.volume is not None else 0.0,
                 pan=cc10_to_pan(state.pan) if state.pan is not None else 0.0,
                 notes=model_notes,
-                automation=_automation_from_curves(lanes, total),
+                automation=_automation_from_curves(
+                    lanes,
+                    total,
+                    {
+                        lane: value
+                        for lane, value in (("volume", state.volume), ("pan", state.pan))
+                        if value is not None
+                    },
+                ),
             )
         )
 
@@ -438,12 +446,14 @@ def import_midi_bytes(
     )
 
 
-def _automation_from_curves(lanes: dict[str, list[tuple[int, int]]], total: int) -> Automation:
+def _automation_from_curves(
+    lanes: dict[str, list[tuple[int, int]]], total: int, rest: dict[str, int] | None = None
+) -> Automation:
     """Keep only real changes: drop values that repeat the previous (or resting) value,
     so the CC11=127 every exporter writes at tick 0 does not become a curve."""
     data: dict[str, list[dict[str, int]]] = {}
     for lane, events in lanes.items():
-        current = AUTOMATION_LANES[lane][3]
+        current = (rest or {}).get(lane, AUTOMATION_LANES[lane][3])
         by_tick: dict[int, int] = {}
         for tick, value in events:
             if tick < total:

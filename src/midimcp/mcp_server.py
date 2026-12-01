@@ -574,6 +574,10 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
         gain_db: float | None = None,
         pan: float | None = None,
         mute: bool | None = None,
+        solo: Annotated[
+            bool | None,
+            Field(description="While any track is soloed, only soloed tracks play and render"),
+        ] = None,
         operation_id: str | None = None,
         sampler: SamplerBinding | None = _OMITTED_SAMPLER,
         release_seconds: Annotated[float, Field(ge=0, le=2)] | None = _OMITTED_RELEASE,
@@ -583,7 +587,13 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
         """
         changes: dict[str, Any] = {
             k: v
-            for k, v in {"name": name, "gain_db": gain_db, "pan": pan, "mute": mute}.items()
+            for k, v in {
+                "name": name,
+                "gain_db": gain_db,
+                "pan": pan,
+                "mute": mute,
+                "solo": solo,
+            }.items()
             if v is not None
         }
         if sampler is not _UNSET:
@@ -1334,6 +1344,14 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
 
     @server.tool()
     @_tool_errors
+    def get_mix(project_id: str, revision: int | None = None) -> dict[str, Any]:
+        """The mixer in one call: each track's gain, pan, mute, solo, whether it is heard,
+        its note range, and the range of its volume, pan and expression automation.
+        Read-only."""
+        return service.get_mix(project_id, revision=revision)
+
+    @server.tool()
+    @_tool_errors
     def suggest_progression(
         project_id: str,
         mood: Annotated[
@@ -1575,7 +1593,7 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
         project_id: str,
         expected_revision: int,
         track_id: str,
-        lane: Literal["expression", "modulation", "pitchBend", "sustain"],
+        lane: Literal["expression", "modulation", "pitchBend", "sustain", "volume", "pan"],
         points: list[PointIn],
         start_bar: Annotated[int | None, Field(description="1-based, inclusive")] = None,
         end_bar: Annotated[int | None, Field(description="1-based, inclusive")] = None,
@@ -1592,7 +1610,9 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
         swells); modulation = CC1 vibrato depth; pitchBend = slides (+-8191 = +-2 semitones;
         return to 0 before the next note). Sustain = CC64 pedal: use 127 down, 0 up,
         with explicit release points around chord changes. The original pedal
-        setting resumes at the end of the edited range.
+        setting resumes at the end of the edited range. volume = CC7 track fader for fades
+        over a section (0-127; the track's gainDb sets where it starts); pan = CC10 pan
+        movement (0 left, 64 centre, 127 right; the track's pan sets where it starts).
         """
         snap = service.get_project(project_id)
         lo, hi = _range(snap.score, start_bar, end_bar, start_tick, end_tick)

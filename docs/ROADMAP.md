@@ -103,7 +103,7 @@ Plan: the "MidiMCP DAW and Sound Effects Plan" doc (2026-11-30). Intent-level MC
 | 43 | ✅ Chord, arpeggio and bassline generators | `feature/chord-arp-bass-generators` | `suggest_progression` (mood phrase pools, mode colour, loop turnaround), `voice_chords` (voice-led, 2-5 voices, restrike rhythms), `arpeggiate` (6 patterns, seeded random), `generate_bassline` (roots, pulse, root-fifth, octaves, walking). Seeded, C6 ceiling, lock-aware |
 | 44 | ✅ Section tools | `feature/section-tools` | `insert_bars`, `delete_bars`, `duplicate_bars` (insert or overwrite), `move_bars` by bars or `section_id`; every track, automation, chords, sections and loop move together; lock-aware |
 | 45 | ✅ Patterns (clips) and point markers | `feature/patterns-and-markers` | Score schema 1.4.0: `patterns`, per-track `placements`, `markers`. `save_pattern` (capture or notes; editing rewrites every placement), `place_pattern` (repeat, transpose), `remove_placements`, `delete_pattern`, `set_markers` (MIDI cue markers, imported back); bar edits move placements and markers |
-| 46 | 🟨 Solo, width, volume and pan automation | `feature/mix-controls` | `solo`, `width`, CC7/CC10 lanes, `get_mix` |
+| 46 | ✅ Solo, volume and pan automation, `get_mix` | `feature/mix-controls` | Schema 1.5.0: track `solo` (render and playback respect it; web UI checkbox), `volume` (CC7) and `pan` (CC10) lanes resting at the track gain and pan, MIDI round trip, `get_mix`. Stereo `width` moves to item 20, since it needs per-track stems |
 
 ## Open decisions (owner input welcome, safe defaults used meanwhile)
 

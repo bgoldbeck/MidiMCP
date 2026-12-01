@@ -199,13 +199,16 @@ def test_scores_without_patterns_export_unchanged(svc: CompositionService) -> No
     )
     score = svc.get_project("c").score
     data = score.to_json_dict()
-    assert data["schemaVersion"] == SCORE_SCHEMA_VERSION == "1.4.0"
+    assert data["schemaVersion"] == SCORE_SCHEMA_VERSION
     legacy = json.loads(json.dumps(data))
     legacy["schemaVersion"] = "1.3.0"
     for key in ("patterns", "markers"):
         del legacy[key]
     for track in legacy["tracks"]:
-        del track["placements"]
+        for key in ("placements", "solo"):
+            del track[key]
+        for lane in ("volume", "pan"):
+            del track["automation"][lane]
     old = Score.model_validate(legacy)
     assert old.patterns == [] and old.markers == []
     a, b = score_to_midi(score), score_to_midi(old)

@@ -46,6 +46,17 @@ class ArrangeError(ValueError):
 NewId = Callable[[], str]
 
 
+def _resting(track: Track, lane: str) -> int:
+    """A lane's value before its first point: the track's own gain and pan for CC7/CC10."""
+    from midimcp.midi import gain_db_to_cc7, pan_to_cc10  # midi imports the model too
+
+    if lane == "volume":
+        return gain_db_to_cc7(track.gain_db)
+    if lane == "pan":
+        return pan_to_cc10(track.pan)
+    return AUTOMATION_LANES[lane][3]
+
+
 def _value_at(points: list[ControlPoint], tick: int) -> int | None:
     """The value in force at ``tick`` (the last point at or before it)."""
     value = None
@@ -252,7 +263,7 @@ def extract(score: Score, lo: int, hi: int) -> Clip:
             ]
             held = _value_at(points, lo)
             if held is None and points:
-                held = AUTOMATION_LANES[lane][3]  # the resting value, so a paste sounds the same
+                held = _resting(track, lane)  # the resting value, so a paste sounds the same
             if held is not None and not any(p.tick == 0 for p in inside):
                 inside.insert(0, ControlPoint(tick=0, value=held))
             lanes[name] = inside

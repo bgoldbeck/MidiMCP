@@ -90,6 +90,7 @@ _TRACK_PROPERTIES = {
     "gain_db",
     "pan",
     "mute",
+    "solo",
     "is_percussion",
     "role",
     "sampler",
@@ -1026,6 +1027,50 @@ class CompositionService:
         )
 
     # ------------------------------------------------------------ generators
+
+    def get_mix(self, project_id: str, *, revision: int | None = None) -> dict:
+        """Read-only mixer view: levels, pan, mute and solo, and automation ranges."""
+        from midimcp.midi import gain_db_to_cc7, pan_to_cc10
+
+        snap = (
+            self.store.load_revision(project_id, revision)
+            if revision is not None
+            else self.store.load(project_id)
+        )
+        score = snap.score
+        tracks = []
+        for track in score.tracks:
+            lanes = {}
+            for lane, points in track.automation.lanes().items():
+                if lane in ("volume", "pan", "expression") and points:
+                    values = [p.value for p in points]
+                    lanes[lane] = {"points": len(points), "min": min(values), "max": max(values)}
+            pitches = [n.pitch for n in track.notes]
+            tracks.append(
+                {
+                    "trackId": track.id,
+                    "name": track.name,
+                    "role": track.role,
+                    "instrumentId": track.instrument_id,
+                    "gainDb": track.gain_db,
+                    "volumeCc": gain_db_to_cc7(track.gain_db),
+                    "pan": track.pan,
+                    "panCc": pan_to_cc10(track.pan),
+                    "mute": track.mute,
+                    "solo": track.solo,
+                    "audible": score.audible(track),
+                    "notes": len(pitches),
+                    "lowest": min(pitches, default=None),
+                    "highest": max(pitches, default=None),
+                    "automation": lanes,
+                }
+            )
+        return {
+            "projectId": project_id,
+            "revision": snap.revision,
+            "soloActive": score.solo_active,
+            "tracks": tracks,
+        }
 
     def suggest_progression(
         self,
