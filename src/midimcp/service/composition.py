@@ -44,6 +44,7 @@ from midimcp.model.score import (
     is_valid_identifier,
     make_tonality,
 )
+from midimcp.music import edits
 from midimcp.music.expression import (
     ExpressionSettings,
     HumanizeSettings,
@@ -51,6 +52,7 @@ from midimcp.music.expression import (
     humanize,
     interpolate,
 )
+from midimcp.music.theory import scale_pitch_classes
 from midimcp.music.timing import DEFAULT_PPQ, bpm_to_tempo_us, ticks_per_bar
 from midimcp.service.diff import ChangeSummary, check_locks, summarize_changes
 from midimcp.service.errors import (
@@ -820,6 +822,203 @@ class CompositionService:
             author,
             operation_id,
             f"Humanized {track_id!r}",
+        )
+
+    # ------------------------------------------------------ piano-roll edits
+
+    def _edit_track(
+        self,
+        project_id: str,
+        expected_revision: int,
+        track_id: str,
+        start_tick: int,
+        end_tick: int | None,
+        edit: Callable[[Score, list[Note], int, int], list[Note]],
+        author: Author,
+        operation_id: str | None,
+        summary: str,
+    ) -> OperationResult:
+        def change(score: Score, brief: Brief) -> tuple[Score, Brief, tuple[str, ...]]:
+            track = _require_track(score, track_id)
+            lo, hi = _bounded_range(score, start_tick, end_tick)
+            try:
+                notes = edit(score, list(track.notes), lo, hi)
+            except edits.EditError as exc:
+                raise InvalidOperation(str(exc)) from exc
+            return _replace_track(score, _with(track, notes=_sorted(notes))), brief, ()
+
+        return self._mutate(project_id, expected_revision, change, author, operation_id, summary)
+
+    def quantize_notes(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        track_id: str,
+        grid_ticks: int,
+        strength: float = 1.0,
+        ends: bool = False,
+        start_tick: int = 0,
+        end_tick: int | None = None,
+        author: Author = "agent",
+        operation_id: str | None = None,
+    ) -> OperationResult:
+        """Snap note starts (and optionally ends) in the range toward a grid."""
+        return self._edit_track(
+            project_id,
+            expected_revision,
+            track_id,
+            start_tick,
+            end_tick,
+            lambda score, notes, lo, hi: edits.quantize(
+                notes,
+                start=lo,
+                end=hi,
+                grid=grid_ticks,
+                strength=strength,
+                ends=ends,
+                total_ticks=score.timeline.total_ticks,
+            ),
+            author,
+            operation_id,
+            f"Quantized {track_id!r} to {grid_ticks} ticks",
+        )
+
+    def apply_swing(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        track_id: str,
+        grid_ticks: int,
+        percent: float,
+        start_tick: int = 0,
+        end_tick: int | None = None,
+        author: Author = "agent",
+        operation_id: str | None = None,
+    ) -> OperationResult:
+        """Delay off-grid notes to give a straight line a shuffle."""
+        return self._edit_track(
+            project_id,
+            expected_revision,
+            track_id,
+            start_tick,
+            end_tick,
+            lambda score, notes, lo, hi: edits.swing(
+                notes, start=lo, end=hi, grid=grid_ticks, percent=percent
+            ),
+            author,
+            operation_id,
+            f"Swung {track_id!r} at {percent:g}%",
+        )
+
+    def transpose_notes(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        track_id: str,
+        semitones: int = 0,
+        scale_steps: int = 0,
+        start_tick: int = 0,
+        end_tick: int | None = None,
+        author: Author = "agent",
+        operation_id: str | None = None,
+    ) -> OperationResult:
+        """Shift pitches by semitones, or by steps of the song's scale (stays in key)."""
+        if not semitones and not scale_steps:
+            raise InvalidOperation("give semitones or scale_steps (not zero)")
+
+        def edit(score: Score, notes: list[Note], lo: int, hi: int) -> list[Note]:
+            tonality = score.tonality
+            scale = scale_pitch_classes(tonality.tonic_pitch_class, tonality.mode)
+            return edits.transpose(
+                notes, start=lo, end=hi, semitones=semitones, scale_steps=scale_steps, scale=scale
+            )
+
+        amount = f"{semitones:+d} semitones" if semitones else f"{scale_steps:+d} scale steps"
+        return self._edit_track(
+            project_id,
+            expected_revision,
+            track_id,
+            start_tick,
+            end_tick,
+            edit,
+            author,
+            operation_id,
+            f"Transposed {track_id!r} {amount}",
+        )
+
+    def shape_velocity(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        track_id: str,
+        shape: edits.VelocityShape,
+        start_tick: int = 0,
+        end_tick: int | None = None,
+        author: Author = "agent",
+        operation_id: str | None = None,
+    ) -> OperationResult:
+        """Velocity ramps (crescendo/decrescendo), scaling and metric accents."""
+
+        def edit(score: Score, notes: list[Note], lo: int, hi: int) -> list[Note]:
+            t = score.timeline
+            return edits.shape_velocity(
+                notes,
+                start=lo,
+                end=hi,
+                shape=shape,
+                bar_ticks=ticks_per_bar(t.ppq, t.meter.numerator, t.meter.denominator),
+                beat_ticks=_beat_ticks(score),
+            )
+
+        return self._edit_track(
+            project_id,
+            expected_revision,
+            track_id,
+            start_tick,
+            end_tick,
+            edit,
+            author,
+            operation_id,
+            f"Shaped velocities of {track_id!r}",
+        )
+
+    def set_articulation(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        track_id: str,
+        style: edits.Articulation,
+        percent: float | None = None,
+        max_legato_ticks: int | None = None,
+        start_tick: int = 0,
+        end_tick: int | None = None,
+        author: Author = "agent",
+        operation_id: str | None = None,
+    ) -> OperationResult:
+        """Set note lengths: legato, tenuto, portato, staccato, staccatissimo or percent."""
+        return self._edit_track(
+            project_id,
+            expected_revision,
+            track_id,
+            start_tick,
+            end_tick,
+            lambda score, notes, lo, hi: edits.articulate(
+                notes,
+                start=lo,
+                end=hi,
+                style=style,
+                percent=percent,
+                max_legato_ticks=max_legato_ticks,
+                total_ticks=score.timeline.total_ticks,
+            ),
+            author,
+            operation_id,
+            f"Set {style} articulation on {track_id!r}",
         )
 
     def shape_expression(

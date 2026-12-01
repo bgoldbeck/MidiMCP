@@ -100,3 +100,7 @@ WAV/MP3 preserve sampled sound. MIDI exports use the fallback instrument and can
 ## The user's favorites and collections
 
 `list_projects` shows which songs the user starred (`favorite`) and which of their collections hold each song; `list_collections` lists the collections. When the user asks ("put it in my Town themes"), call `add_to_collection` with the collection's name. Only the user creates, renames or deletes collections and stars songs; if the collection does not exist, tell them to make it with **+ Collection** in the web UI.
+
+## Editing tools
+
+Use these instead of rewriting notes by hand: `transpose_notes` (`scale_steps` keeps a line in key, for example 2 for a harmony a third above a copied melody), `shape_velocity` (a crescendo into a new section with `ramp_from`/`ramp_to`, accents on downbeats), `set_articulation` (legato for ringing plucked parts, staccato or portato for dances and pizzicato), `apply_swing` (same percent on every part of a groove) and `quantize_notes` (tighten timing). Quantize before `humanize_notes`, never after it.

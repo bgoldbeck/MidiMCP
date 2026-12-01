@@ -92,3 +92,17 @@ Preview WAV may be inspected by audio-capable hosts; never promise AI listening 
 - Errors return `isError` with a JSON body `{"code": ..., "message": ..., ...}` (e.g. `REVISION_CONFLICT` with `currentRevision`, `LOCKED` with `lockIds`, `VALIDATION_FAILED` with the report).
 - Not exposed to agents: lock/unlock, soundbank install/import/removal, deleting projects, arbitrary files.
 - Downloads: `GET /api/renders/<key>.wav`, `GET /api/projects/<id>/exports/<file>` (bearer header or `?token=`).
+
+## Piano-roll edit tools (feature 41)
+
+One revision per call, with the usual `expected_revision`, lock checks and optional `operation_id`; ranges by bars or ticks, default the whole song.
+
+| Tool | Does |
+|---|---|
+| `quantize_notes` | Snap starts (and optionally ends) toward `grid` (`1/4`...`1/32`, triplets `1/8t`, `1/16t`, or `grid_ticks`), `strength` 0-1 |
+| `apply_swing` | Delay off-beat eighths or sixteenths; `percent` 50 straight, 66.7 triplet, 75 dotted. Off notes keep their end |
+| `transpose_notes` | `semitones`, or `scale_steps` in the song's key and mode (chromatic notes keep their offset); refuses pitches outside 0-127 |
+| `shape_velocity` | `ramp_from`/`ramp_to` crescendo or decrescendo, `scale_percent`, accents on `downbeats`/`beats`/`offbeats`, clamped to `floor`/`ceiling` |
+| `set_articulation` | `legato` (until the next note, `max_legato_ticks` keeps rests), `tenuto`/`portato`/`staccato`/`staccatissimo` (95/75/50/25% of the gap), or `percent` of current length; never under 60 ticks |
+
+Pure functions live in `midimcp.music.edits`.
