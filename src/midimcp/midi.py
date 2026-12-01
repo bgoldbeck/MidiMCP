@@ -22,7 +22,7 @@ from __future__ import annotations
 import io
 import math
 from collections import deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final
 
 import mido
@@ -35,6 +35,7 @@ from midimcp.instruments import (
 from midimcp.model.score import (
     AUTOMATION_LANES,
     LANE_FIELDS,
+    SEND_FIELDS,
     Automation,
     LoopRegion,
     Marker,
@@ -209,16 +210,21 @@ def score_to_midi(
             ),
             (0, mido.Message("control_change", channel=channel, control=11, value=127)),
         ]
+        for lane, attr in SEND_FIELDS.items():
+            value = getattr(track, attr)
+            if value != AUTOMATION_LANES[lane][3]:
+                setup += [(0, m) for m in _automation_messages(lane, channel, value)]
         # A pedal change at a key release determines whether that note is sustained.
         # Other controllers retain their position between note-off and note-on.
         note_events: list[tuple[int, int, str, mido.Message]] = []
         for lane, points in track.automation.lanes().items():
             for point in points:
-                message = _automation_message(lane, channel, point.value)
-                note_events.append((point.tick, -1 if lane == "sustain" else 1, lane, message))
+                for message in _automation_messages(lane, channel, point.value):
+                    note_events.append((point.tick, -1 if lane == "sustain" else 1, lane, message))
         if track.automation.sustain and track.automation.sustain[-1].value >= 64:
             tick = timeline.total_ticks
-            note_events.append((tick, -1, "sustain", _automation_message("sustain", channel, 0)))
+            (release,) = _automation_messages("sustain", channel, 0)
+            note_events.append((tick, -1, "sustain", release))
         for note in track.notes:
             note_events.append(
                 (
@@ -246,14 +252,51 @@ def score_to_midi(
     return midi
 
 
-_LANE_CC: Final = {"expression": 11, "modulation": 1, "sustain": 64, "volume": 7, "pan": 10}
+_LANE_CC: Final = {
+    "expression": 11,
+    "modulation": 1,
+    "sustain": 64,
+    "volume": 7,
+    "pan": 10,
+    "reverb": 91,
+    "chorus": 93,
+    "brightness": 74,
+}
 _CC_LANE: Final = {controller: lane for lane, controller in _LANE_CC.items()}
+# The first value of these controllers on a track is the track's own setting.
+_TRACK_CC: Final = {7: "volume", 10: "pan", 91: "reverb", 93: "chorus", 74: "brightness"}
+# FluidSynth has no default modulator for CC74, so brightness also sends the
+# SoundFont 2.01 NRPN for initialFilterFc (MSB 120, LSB 8; 2 cents per step).
+# 64 is no change; each step moves the cutoff 50 cents (0 = about 2.7 octaves darker).
+BRIGHTNESS_CENTS_PER_STEP: Final = 50
+_SF2_NRPN_MSB, _SF2_FILTER_FC = 120, 8
 
 
-def _automation_message(lane: str, channel: int, value: int) -> mido.Message:
+def brightness_nrpn_value(value: int) -> int:
+    """The 14-bit NRPN data for a brightness of 0-127 (8192 = no change)."""
+    return 8192 + (value - 64) * BRIGHTNESS_CENTS_PER_STEP // 2
+
+
+def _automation_messages(lane: str, channel: int, value: int) -> list[mido.Message]:
     if lane == "pitchBend":
-        return mido.Message("pitchwheel", channel=channel, pitch=value)
-    return mido.Message("control_change", channel=channel, control=_LANE_CC[lane], value=value)
+        return [mido.Message("pitchwheel", channel=channel, pitch=value)]
+    messages = [
+        mido.Message("control_change", channel=channel, control=_LANE_CC[lane], value=value)
+    ]
+    if lane == "brightness":
+        data = brightness_nrpn_value(value)
+        for control, byte in (
+            (99, _SF2_NRPN_MSB),
+            (98, _SF2_FILTER_FC),
+            (6, data >> 7),
+            (38, data & 0x7F),
+            (99, 127),  # deselect, so later data entry changes nothing
+            (98, 127),
+        ):
+            messages.append(
+                mido.Message("control_change", channel=channel, control=control, value=byte)
+            )
+    return messages
 
 
 def export_midi_bytes(score: Score, *, include_muted: bool = False, tail_ticks: int = 0) -> bytes:
@@ -270,8 +313,7 @@ class _TrackState:
     name: str | None = None
     channel: int | None = None
     program: int = 0
-    volume: int | None = None
-    pan: int | None = None
+    first: dict[str, int] = field(default_factory=dict)  # lane -> first controller value
 
 
 def import_midi_bytes(
@@ -333,10 +375,13 @@ def import_midi_bytes(
             elif kind == "program_change":
                 state.program = message.program
                 state.channel = message.channel
-            elif kind == "control_change" and message.control == 7 and state.volume is None:
-                state.volume = message.value  # the first value is the track's gain
-            elif kind == "control_change" and message.control == 10 and state.pan is None:
-                state.pan = message.value  # the first value is the track's pan
+            elif (
+                kind == "control_change"
+                and message.control in _TRACK_CC
+                and _TRACK_CC[message.control] not in state.first
+            ):
+                # the first value is the track's own gain, pan, send or brightness
+                state.first[_TRACK_CC[message.control]] = message.value
             elif kind == "control_change" and message.control in _CC_LANE:
                 lane = _CC_LANE[message.control]
                 curves.setdefault(message.channel, {}).setdefault(lane, []).append(
@@ -363,8 +408,7 @@ def import_midi_bytes(
                 name=state.name,
                 channel=channel,
                 program=state.program,
-                volume=state.volume,
-                pan=state.pan,
+                first=dict(state.first),
             )
             built.append((channel_state, notes, curves.get(channel, {})))
 
@@ -398,18 +442,15 @@ def import_midi_bytes(
                 name=(state.name or f"Track {number}")[:100],
                 instrument_id=instrument_for_program(state.program, percussion=percussion),
                 is_percussion=percussion,
-                gain_db=cc7_to_gain_db(state.volume) if state.volume is not None else 0.0,
-                pan=cc10_to_pan(state.pan) if state.pan is not None else 0.0,
+                gain_db=cc7_to_gain_db(state.first["volume"]) if "volume" in state.first else 0.0,
+                pan=cc10_to_pan(state.first["pan"]) if "pan" in state.first else 0.0,
+                **{
+                    attr: state.first[lane]
+                    for lane, attr in SEND_FIELDS.items()
+                    if lane in state.first
+                },
                 notes=model_notes,
-                automation=_automation_from_curves(
-                    lanes,
-                    total,
-                    {
-                        lane: value
-                        for lane, value in (("volume", state.volume), ("pan", state.pan))
-                        if value is not None
-                    },
-                ),
+                automation=_automation_from_curves(lanes, total, state.first),
             )
         )
 

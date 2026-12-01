@@ -29,7 +29,7 @@ from midimcp.instruments import (
     resolve_instrument,
 )
 from midimcp.model.brief import Brief
-from midimcp.model.score import Note, Score, Track
+from midimcp.model.score import AUTOMATION_LANES, SEND_FIELDS, Note, Score, Track
 from midimcp.music.theory import scale_pitch_classes
 from midimcp.music.timing import map_seconds, ticks_per_bar
 
@@ -428,6 +428,22 @@ def _check_automation(score: Score) -> list[Issue]:
     total = score.timeline.total_ticks
     issues = []
     for track in score.tracks:
+        if track.sampler is not None:
+            ignored = [
+                lane
+                for lane, attr in SEND_FIELDS.items()
+                if getattr(track, attr) != AUTOMATION_LANES[lane][3]
+                or getattr(track.automation, lane)
+            ]
+            if ignored:
+                issues.append(
+                    _warning(
+                        "SENDS_IGNORED_BY_SAMPLER",
+                        f"the sampled source ignores {', '.join(ignored)}; they only reach "
+                        "MIDI export. Clear them or use a GM instrument",
+                        track_id=track.id,
+                    )
+                )
         for lane, points in track.automation.lanes().items():
             late = [p for p in points if p.tick >= total]
             if late:

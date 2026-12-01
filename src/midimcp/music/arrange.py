@@ -30,6 +30,7 @@ from typing import Literal
 from midimcp.model.score import (
     AUTOMATION_LANES,
     LANE_FIELDS,
+    SEND_FIELDS,
     Automation,
     ControlPoint,
     HarmonyEvent,
@@ -50,13 +51,16 @@ NewId = Callable[[], str]
 
 
 def _resting(track: Track, lane: str) -> int:
-    """A lane's value before its first point: the track's own gain and pan for CC7/CC10."""
+    """A lane's value before its first point: the track's own gain, pan, sends or
+    brightness for the lanes that rest there."""
     from midimcp.midi import gain_db_to_cc7, pan_to_cc10  # midi imports the model too
 
     if lane == "volume":
         return gain_db_to_cc7(track.gain_db)
     if lane == "pan":
         return pan_to_cc10(track.pan)
+    if lane in SEND_FIELDS:
+        return getattr(track, SEND_FIELDS[lane])
     return AUTOMATION_LANES[lane][3]
 
 
