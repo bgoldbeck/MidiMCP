@@ -101,7 +101,7 @@ Plan: the "MidiMCP DAW and Sound Effects Plan" doc (2026-11-30). Intent-level MC
 | 41 | ✅ Piano-roll edit tools for agents | `feature/note-edit-tools` | MCP `quantize_notes`, `apply_swing`, `transpose_notes` (semitones or diatonic scale steps), `shape_velocity` (ramps, scaling, accents), `set_articulation` (legato to staccatissimo) |
 | 42 | ✅ Snap to scale and chord-clash check | `feature/scale-snap-and-chord-check` | `check_against_chords` (held non-chord tones, semitone clashes between parts, chord-tone share per track), `snap_to_scale` (to the key or the sounding chord, keeping short passing tones), chord-symbol parser. A persistent per-track scale lock is left for later: it needs a score schema change |
 | 43 | ✅ Chord, arpeggio and bassline generators | `feature/chord-arp-bass-generators` | `suggest_progression` (mood phrase pools, mode colour, loop turnaround), `voice_chords` (voice-led, 2-5 voices, restrike rhythms), `arpeggiate` (6 patterns, seeded random), `generate_bassline` (roots, pulse, root-fifth, octaves, walking). Seeded, C6 ceiling, lock-aware |
-| 44 | ⬜ Section tools | `feature/section-tools` | Duplicate, move, insert and delete bars by section |
+| 44 | 🟨 Section tools | `feature/section-tools` | Duplicate, move, insert and delete bars by section |
 | 45 | ⬜ Patterns (clips) and point markers | `feature/patterns-and-markers` | Reusable note patterns placed on tracks; markers |
 | 46 | ⬜ Solo, width, volume and pan automation | `feature/mix-controls` | `solo`, `width`, CC7/CC10 lanes, `get_mix` |
 
