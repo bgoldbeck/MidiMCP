@@ -79,7 +79,7 @@ try {
   await page.click("#pause");
   await waitText("#player-state", "paused");
 
-  await page.locator("tr[data-track=flute] input[type=checkbox]").check();
+  await page.locator("tr[data-track=flute] input[aria-label=\"Mute Flute\"]").check();
   await waitText("#revision", "revision 5");
   step("mute saved as revision 5");
 
