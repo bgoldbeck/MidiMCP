@@ -77,7 +77,7 @@ Second change: the **composition service** (single mutation authority with locks
 
 | # | Feature | Branch |
 |---|---|---|
-| 20 | 🟨 Instrument stems export (also unlocks per-track stereo width, moved here from 46) | `feature/instrument-stem-export` |
+| 20 | ✅ Instrument stems export: `export_project` format `stems` (zip of one WAV per unmuted track, adds up to the mix; web UI button). Stereo width moves on to item 48 | `feature/instrument-stem-export` |
 | 21 | ⬜ Linked mood variations (day / night / danger) | `feature/linked-mood-variations` |
 | 22 | ⬜ Unity import presets + bar-quantized transitions | `feature/unity-import-and-adaptive-transitions` |
 | 23 | ✅ Tempo map (articulation + humanization done in 25): schema 1.6.0 `tempoChanges`, `set_tempo_map` with ramps; renders, playback and MIDI follow it; meter changes not yet | `feature/tempo-map` |

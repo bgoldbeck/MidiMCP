@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import re
+import zipfile
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from midimcp.encode import DEFAULT_MP3_BITRATE, MP3_BITRATES, encode_mp3
@@ -17,13 +19,14 @@ from midimcp.validation import Issue, Severity, validate_score
 if TYPE_CHECKING:
     from midimcp.context import AppContext
 
-EXPORT_FORMATS = ("midi", "wav", "mp3", "json")
+EXPORT_FORMATS = ("midi", "wav", "mp3", "json", "stems")
 _EXPORT_NAME = re.compile(r"[^a-z0-9-]+")
 _MEDIA_TYPES = {
     ".mid": "audio/midi",
     ".wav": "audio/wav",
     ".mp3": "audio/mpeg",
     ".json": "application/json",
+    ".zip": "application/zip",
 }
 
 
@@ -112,6 +115,21 @@ def export_project(
     if fmt == "midi":
         path = exports / f"{stem}.mid"
         path.write_bytes(export_midi_bytes(snap.score))
+    elif fmt == "stems":
+        path, stems = _export_stems(ctx, snap.score, exports / f"{stem}-stems.zip", speed=speed)
+        entry = export_entry(project_id, path, revision=snap.revision, fmt=fmt)
+        entry["stems"] = stems
+        clipped = sum(s["clippedSamples"] for s in stems)
+        entry["clippedSamples"] = clipped
+        if clipped:
+            entry["warnings"] = [
+                {
+                    "code": "AUDIO_CLIPPING",
+                    "message": f"{clipped} PCM samples clipped across the stems. Lower track "
+                    "gains and export again.",
+                }
+            ]
+        return entry
     elif fmt == "json":
         path = exports / f"{stem}.json"
         payload = {"score": snap.score.to_json_dict(), "brief": snap.brief.to_json_dict()}
@@ -156,6 +174,41 @@ def export_project(
             }
         ]
     return entry
+
+
+def _export_stems(
+    ctx: AppContext, score: Score, path: Path, *, speed: float = 1.0
+) -> tuple[Path, list[dict[str, Any]]]:
+    """One WAV per unmuted track with notes, zipped. Each stem is the full song length
+    with the track alone (same render settings, so the stems add up to the mix)."""
+    tracks = [t for t in score.tracks if t.notes and not t.mute]
+    if not tracks:
+        raise ValueError("nothing to export: no unmuted track has notes")
+    stems = []
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+        for index, track in enumerate(tracks, start=1):
+            alone = score.model_copy(
+                update={
+                    "tracks": [
+                        t.model_copy(update={"solo": t.id == track.id}) for t in score.tracks
+                    ]
+                }
+            )
+            result = ctx.renderer.render(alone, speed=speed)
+            slug = _EXPORT_NAME.sub("-", track.name.lower()).strip("-") or track.id
+            name = f"{index:02d}-{slug[:40]}.wav"
+            info = zipfile.ZipInfo(name, date_time=(2000, 1, 1, 0, 0, 0))  # reproducible zip
+            info.compress_type = zipfile.ZIP_DEFLATED
+            archive.writestr(info, result.path.read_bytes())
+            stems.append(
+                {
+                    "file": name,
+                    "trackId": track.id,
+                    "trackName": track.name,
+                    "clippedSamples": result.clipped_samples,
+                }
+            )
+    return path, stems
 
 
 def export_entry(

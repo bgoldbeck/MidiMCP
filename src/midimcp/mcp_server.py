@@ -1740,7 +1740,7 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
     @_tool_errors
     def export_project(
         project_id: str,
-        format: Literal["midi", "wav", "mp3", "json"],
+        format: Literal["midi", "wav", "mp3", "json", "stems"],
         revision: int | None = None,
         speed: Annotated[float, Field(ge=0.25, le=4.0)] = 1.0,
         bitrate: Annotated[
@@ -1748,7 +1748,9 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
         ] = 192,
     ) -> dict[str, Any]:
         """Write an export into the project's exports folder; the user downloads it from the
-        web UI (downloadPath). json = score + brief; mp3 = rendered audio encoded with LAME."""
+        web UI (downloadPath). json = score + brief; mp3 = rendered audio encoded with LAME;
+        stems = a zip with one full-length WAV per unmuted track (for mixing in a DAW or
+        adaptive music in a game engine)."""
         return export_project_files(
             ctx, project_id, format, revision=revision, speed=speed, bitrate=bitrate
         )
