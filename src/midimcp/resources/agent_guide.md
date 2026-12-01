@@ -125,6 +125,8 @@ Give parts a place in the room with `update_track`: `reverb_send` 30–60 pushes
 
 For more than the synth's own sends, give a track an effect chain with `set_effects`. Start from a preset (`list_effect_presets`): `retro-hall` or `cathedral` for space, `vocal-gentle` on a lead, `tight-bass`, `punchy-drums`, `wide-pad`, `dotted-echo` for a lead that answers itself, `telephone` or `underwater` for a scene, `chip-crush` or `lo-fi` for colour. To adjust one, copy its `effects` from the preset list and change a value. Use effects on the few parts that need them: each effected track renders on its own, and a reverb effect on top of a big `reverb_send` gets muddy.
 
+When several parts should share one space, make a bus (`set_bus` with a reverb at `mix` 1.0, or the `cathedral` preset) and `set_track_routing` sends to it at -12 to -3 dB, rather than a reverb on each track. Group parts that move together (all drums, all strings) by routing their `output` to one bus, then shape the group with its chain and `gain_db`. For a pumping pad or a bass that makes room for the kick, put a `compressor` with `sidechain` set to the drum track on the pad or bass (threshold around -30, ratio 4-8, fast attack, release 80-150 ms).
+
 ## Patterns and markers
 
 For a groove, ostinato or drum beat that repeats, write it once, `save_pattern` it (from the track's bars), then `place_pattern` with `repeat`. To change every repeat, save the pattern again. To vary one repeat, `remove_placements` it with `keep_notes=true` and edit those notes. Use `set_markers` for cues the game cares about ("boss enters", "loop point").

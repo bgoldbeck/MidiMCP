@@ -23,7 +23,9 @@ from midimcp.music.theory import MODES, normalize_mode, parse_note_name
 # 1.6.0 adds a tempo map: tempo changes after the starting tempo.
 # 1.7.0 adds track reverb and chorus sends and brightness, each with a lane.
 # 1.8.0 adds a per-track audio effect chain (``effects``), applied to the track's stem.
-SCORE_SCHEMA_VERSION: Final = "1.8.0"
+# 1.9.0 adds buses (effect returns and groups), track sends and output routing, and a
+# compressor sidechain source.
+SCORE_SCHEMA_VERSION: Final = "1.9.0"
 SUPPORTED_SCORE_SCHEMA_VERSIONS: Final = frozenset(
     {
         "1.0.0",
@@ -34,6 +36,7 @@ SUPPORTED_SCORE_SCHEMA_VERSIONS: Final = frozenset(
         "1.5.0",
         "1.6.0",
         "1.7.0",
+        "1.8.0",
         SCORE_SCHEMA_VERSION,
     }
 )
@@ -201,6 +204,13 @@ class CompressorEffect(ScoreModel):
     attack_ms: Annotated[float, Field(ge=0.1, le=200.0)] = 10.0
     release_ms: Annotated[float, Field(ge=5.0, le=2_000.0)] = 150.0
     makeup_db: Annotated[float, Field(ge=0.0, le=24.0)] = 0.0
+    sidechain: Annotated[
+        str | None,
+        Field(
+            pattern=ID_PATTERN,
+            description="A track id whose dry sound drives the compressor (ducking)",
+        ),
+    ] = None
 
 
 class DelayEffect(ScoreModel):
@@ -265,6 +275,27 @@ Effect = Annotated[
 MAX_EFFECTS_PER_TRACK: Final = 8
 
 
+class Send(ScoreModel):
+    """A copy of the track's processed sound fed to a bus (after its effects, gain, pan)."""
+
+    bus_id: Identifier
+    level_db: Annotated[float, Field(ge=-60.0, le=6.0)] = -6.0
+
+
+class Bus(ScoreModel):
+    """A mix channel with no notes: tracks route (``output``) or send to it, its effect
+    chain runs on the sum, and the result goes to the master mix."""
+
+    id: Identifier
+    name: Annotated[str, Field(min_length=1, max_length=100)]
+    effects: list[Effect] = Field(default_factory=list, max_length=MAX_EFFECTS_PER_TRACK)
+    gain_db: Annotated[float, Field(ge=-60.0, le=12.0)] = 0.0
+    mute: bool = False
+
+
+MAX_BUSES: Final = 8
+
+
 class Placement(ScoreModel):
     """A pattern stamped onto a track. ``note_ids`` are the notes it wrote, so a
     pattern edit can rewrite them; hand edits to those notes are replaced then."""
@@ -297,6 +328,10 @@ class Track(ScoreModel):
     release_seconds: Annotated[float, Field(ge=0.0, le=2.0)] | None = None
     placements: list[Placement] = Field(default_factory=list)
     effects: list[Effect] = Field(default_factory=list, max_length=MAX_EFFECTS_PER_TRACK)
+    output: Annotated[
+        str | None, Field(pattern=ID_PATTERN, description="A bus id; null = the master mix")
+    ] = None
+    sends: list[Send] = Field(default_factory=list, max_length=MAX_BUSES)
 
     @model_validator(mode="after")
     def _release_requires_sampler(self) -> Track:
@@ -452,6 +487,7 @@ class Score(ScoreModel):
     harmony: list[HarmonyEvent] = Field(default_factory=list)
     patterns: list[Pattern] = Field(default_factory=list)
     markers: list[Marker] = Field(default_factory=list)
+    buses: list[Bus] = Field(default_factory=list, max_length=MAX_BUSES)
 
     @field_validator("schema_version")
     @classmethod
@@ -472,6 +508,43 @@ class Score(ScoreModel):
                         f"placement {placement.id!r} uses unknown pattern {placement.pattern_id!r}"
                     )
         return self
+
+    @model_validator(mode="after")
+    def _routing_names_buses_and_tracks(self) -> Score:
+        buses = {b.id for b in self.buses}
+        if len(buses) != len(self.buses):
+            raise ValueError("bus ids must be unique")
+        tracks = {t.id for t in self.tracks}
+        if buses & tracks:
+            raise ValueError(f"bus ids must differ from track ids: {sorted(buses & tracks)}")
+        for track in self.tracks:
+            if track.output is not None and track.output not in buses:
+                raise ValueError(f"track {track.id!r} outputs to unknown bus {track.output!r}")
+            sent = [s.bus_id for s in track.sends]
+            if len(sent) != len(set(sent)):
+                raise ValueError(f"track {track.id!r} sends to the same bus twice")
+            for bus_id in sent:
+                if bus_id not in buses:
+                    raise ValueError(f"track {track.id!r} sends to unknown bus {bus_id!r}")
+        owners = [(t.id, t.effects) for t in self.tracks] + [(b.id, b.effects) for b in self.buses]
+        for owner, chain in owners:
+            for fx in chain:
+                key = getattr(fx, "sidechain", None)
+                if key is not None and (key not in tracks or key == owner):
+                    raise ValueError(
+                        f"{owner!r} compressor sidechain must name another track, not {key!r}"
+                    )
+        return self
+
+    def bus(self, bus_id: str) -> Bus | None:
+        return next((b for b in self.buses if b.id == bus_id), None)
+
+    @property
+    def routed(self) -> bool:
+        """True when any bus, send, routing or sidechain needs separate stems."""
+        return bool(self.buses) or any(
+            getattr(fx, "sidechain", None) for t in self.tracks for fx in t.effects
+        )
 
     def track(self, track_id: str) -> Track | None:
         return next((t for t in self.tracks if t.id == track_id), None)

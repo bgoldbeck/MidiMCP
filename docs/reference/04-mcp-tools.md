@@ -183,6 +183,20 @@ Effects: `eq`, `compressor`, `delay` (ms, or `beats` synced to the starting temp
 
 How it renders: GM tracks without effects still share one FluidSynth pass; each effected track renders as its own stem (FluidSynth or sfizz), the chain runs over it in NumPy (linear-phase FIR filters, block convolution reverb with a seeded impulse, block-level peak compressor), and the stems are summed. Renders stay byte-reproducible, and the effect code version is part of the render cache key (`midimcp.effects.EFFECTS_VERSION`). WAV, MP3, stems and browser playback carry the effects; MIDI export stays dry with an `EFFECTS_AUDIO_ONLY` warning. `get_mix` lists each track's effect types.
 
+## Buses, sends and sidechain (feature 49)
+
+| Tool | What it does |
+|---|---|
+| `set_bus` | Create or change a bus: `name`, `preset` or `effects`, `gain_db`, `mute` (omitted settings keep their value) |
+| `remove_bus` | Delete a bus; tracks routed to it return to the master mix and their sends to it go |
+| `set_track_routing` | A track's `output` (a bus id or `"master"`) and its `sends` (`busId`, `levelDb`) |
+
+A bus is a mix channel with no notes. A shared effect return is a bus with a fully wet chain (for example `reverb` with `mix` 1.0) that tracks send to; a group is a bus that tracks route their output to, so one chain and one fader treat them together. A routed track no longer reaches the master directly. Sends are taken after the track's own effects, gain and pan. Buses output to the master mix.
+
+Sidechain: a `compressor` effect (on a track or a bus) with `sidechain: "<track id>"` uses that track's dry sound as its detector, so the kick can duck the pad. The source can be muted (a ghost kick) and still drive it.
+
+Rendering: every track with effects, an output bus or sends renders as its own stem; each bus sums its inputs as floating point, runs its chain and gain, and joins the master sum. Plain routing changes nothing audible beyond rounding. Buses are audio only: MIDI export ignores them (`EFFECTS_AUDIO_ONLY` warning). Stems export solos each track in turn, so a track routed through a bus with a compressor will not add up exactly. `get_mix` shows each track's output and sends, and each bus with its inputs and senders.
+
 ## Tempo map (feature 23)
 
 `set_tempo_map` replaces the tempo changes: points by `bar` or `tick` with `bpm`; `rampToNext` glides in a straight line (in BPM) to the next point, stored as steps every beat (`resolution_ticks`). A point at bar 1 sets the starting tempo. Durations, renders, browser playback and MIDI export (`set_tempo` events, imported back) follow the map, and bar editing moves it with the music. Meter changes are not supported yet.

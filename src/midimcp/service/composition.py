@@ -27,9 +27,11 @@ from midimcp.model.brief import Brief, Lock
 from midimcp.model.score import (
     AUTOMATION_LANES,
     LANE_FIELDS,
+    MAX_BUSES,
     SCORE_SCHEMA_VERSION,
     SEND_FIELDS,
     Automation,
+    Bus,
     ControlPoint,
     HarmonyEvent,
     LoopRegion,
@@ -531,6 +533,16 @@ class CompositionService:
     ) -> OperationResult:
         def change(score: Score, brief: Brief) -> tuple[Score, Brief, tuple[str, ...]]:
             _require_track(score, track_id)
+            users = [
+                owner.id
+                for owner in [*score.tracks, *score.buses]
+                if any(getattr(fx, "sidechain", None) == track_id for fx in owner.effects)
+            ]
+            if users:
+                raise InvalidOperation(
+                    f"track {track_id!r} drives the sidechain of {', '.join(users)}; "
+                    "change those compressors first"
+                )
             tracks = [t for t in score.tracks if t.id != track_id]
             return _with(score, tracks=tracks), brief, ()
 
@@ -1068,6 +1080,8 @@ class CompositionService:
                     "chorusSend": track.chorus_send,
                     "brightness": track.brightness,
                     "effects": [fx.type for fx in track.effects],
+                    "output": track.output,
+                    "sends": [send.to_json_dict() for send in track.sends],
                     "audible": score.audible(track),
                     "notes": len(pitches),
                     "lowest": min(pitches, default=None),
@@ -1080,6 +1094,23 @@ class CompositionService:
             "revision": snap.revision,
             "soloActive": score.solo_active,
             "tracks": tracks,
+            "buses": [
+                {
+                    "busId": bus.id,
+                    "name": bus.name,
+                    "gainDb": bus.gain_db,
+                    "mute": bus.mute,
+                    "effects": [fx.type for fx in bus.effects],
+                    "inputs": [t.id for t in score.tracks if t.output == bus.id],
+                    "sends": [
+                        {"trackId": t.id, "levelDb": s.level_db}
+                        for t in score.tracks
+                        for s in t.sends
+                        if s.bus_id == bus.id
+                    ],
+                }
+                for bus in score.buses
+            ],
         }
 
     def suggest_progression(
@@ -1766,16 +1797,9 @@ class CompositionService:
     ) -> OperationResult:
         """Replace a track's audio effect chain: a named ``preset`` or an explicit list
         (``[]`` clears). Effects run in order on the track's stem in audio renders."""
-        from midimcp.effects import PRESETS
-
         if (effects is None) == (preset is None):
             raise InvalidOperation("give either preset or effects")
-        if preset is not None:
-            if preset not in PRESETS:
-                raise InvalidOperation(f"unknown preset {preset!r}; one of {', '.join(PRESETS)}")
-            chain = PRESETS[preset][1]
-        else:
-            chain = [{_camel(k): v for k, v in raw.items()} for raw in effects or []]
+        chain = _effect_chain(effects, preset)
 
         def change(score: Score, brief: Brief) -> tuple[Score, Brief, tuple[str, ...]]:
             track = _require_track(score, track_id)
@@ -1790,6 +1814,125 @@ class CompositionService:
             author,
             operation_id,
             f"Set {what} on track {track_id!r}",
+        )
+
+    def set_bus(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        bus_id: str,
+        name: str | None = None,
+        effects: Sequence[dict[str, Any]] | None = None,
+        preset: str | None = None,
+        gain_db: float | None = None,
+        mute: bool | None = None,
+        author: Author = "agent",
+        operation_id: str | None = None,
+    ) -> OperationResult:
+        """Create or change a bus. Omitted settings keep their value (a new bus starts
+        with no effects at 0 dB). ``preset`` or ``effects`` replaces its chain."""
+        if effects is not None and preset is not None:
+            raise InvalidOperation("give preset or effects, not both")
+        chain = None if effects is None and preset is None else _effect_chain(effects, preset)
+
+        def change(score: Score, brief: Brief) -> tuple[Score, Brief, tuple[str, ...]]:
+            existing = score.bus(bus_id)
+            data: dict[str, Any] = (
+                existing.to_json_dict()
+                if existing
+                else {"id": bus_id, "name": bus_id.replace("-", " ").title()}
+            )
+            if existing is None and len(score.buses) >= MAX_BUSES:
+                raise InvalidOperation(f"a song has at most {MAX_BUSES} buses")
+            for key, value in (("name", name), ("gainDb", gain_db), ("mute", mute)):
+                if value is not None:
+                    data[key] = float(value) if key == "gainDb" else value
+            if chain is not None:
+                data["effects"] = chain
+            bus = self._build(Bus, **data)
+            buses = [bus if b.id == bus_id else b for b in score.buses]
+            if existing is None:
+                buses.append(bus)
+            return _with(score, buses=[b.model_dump() for b in buses]), brief, ()
+
+        return self._mutate(
+            project_id,
+            expected_revision,
+            change,
+            author,
+            operation_id,
+            f"Set bus {bus_id!r}",
+        )
+
+    def remove_bus(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        bus_id: str,
+        author: Author = "agent",
+        operation_id: str | None = None,
+    ) -> OperationResult:
+        """Delete a bus; tracks that output to it go back to the master mix and their
+        sends to it are removed."""
+
+        def change(score: Score, brief: Brief) -> tuple[Score, Brief, tuple[str, ...]]:
+            if score.bus(bus_id) is None:
+                raise InvalidOperation(f"bus {bus_id!r} not found")
+            tracks = [
+                _with(
+                    t,
+                    output=None if t.output == bus_id else t.output,
+                    sends=[s.model_dump() for s in t.sends if s.bus_id != bus_id],
+                )
+                for t in score.tracks
+            ]
+            buses = [b.model_dump() for b in score.buses if b.id != bus_id]
+            return _with(score, tracks=[t.model_dump() for t in tracks], buses=buses), brief, ()
+
+        return self._mutate(
+            project_id,
+            expected_revision,
+            change,
+            author,
+            operation_id,
+            f"Removed bus {bus_id!r}",
+        )
+
+    def set_track_routing(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        track_id: str,
+        output: str | None = None,
+        set_output: bool = False,
+        sends: Sequence[dict[str, Any]] | None = None,
+        author: Author = "agent",
+        operation_id: str | None = None,
+    ) -> OperationResult:
+        """Route a track to a bus (``set_output`` with ``output`` a bus id, or None for
+        the master mix) and/or replace its sends (``[{busId, levelDb}]``; ``[]`` clears)."""
+        if not set_output and sends is None:
+            raise InvalidOperation("give output or sends")
+
+        def change(score: Score, brief: Brief) -> tuple[Score, Brief, tuple[str, ...]]:
+            track = _require_track(score, track_id)
+            data = track.to_json_dict()
+            if set_output:
+                data["output"] = output
+            if sends is not None:
+                data["sends"] = [{_camel(k): v for k, v in raw.items()} for raw in sends]
+            return _replace_track(score, self._build(Track, **data)), brief, ()
+
+        return self._mutate(
+            project_id,
+            expected_revision,
+            change,
+            author,
+            operation_id,
+            f"Routed track {track_id!r}",
         )
 
     def set_tempo_map(
@@ -2086,7 +2229,10 @@ class CompositionService:
         current = self.store.load(project_id)
         if expected_revision != current.revision:
             raise RevisionConflict(project_id, expected_revision, current.revision)
-        score, brief, created = change(current.score, current.brief)
+        try:
+            score, brief, created = change(current.score, current.brief)
+        except ValidationError as exc:
+            raise InvalidOperation(_validation_message(exc)) from exc
         if score.schema_version != SCORE_SCHEMA_VERSION:
             score = _with(score, schema_version=SCORE_SCHEMA_VERSION)
         check_locks(current.score, score, current.brief)
@@ -2172,6 +2318,18 @@ class _NoteIds:
             raise InvalidOperation(f"note id {note_id!r} already exists")
         self.used.add(note_id)
         self.created.append(note_id)
+
+
+def _effect_chain(
+    effects: Sequence[dict[str, Any]] | None, preset: str | None
+) -> list[dict[str, Any]]:
+    from midimcp.effects import PRESETS
+
+    if preset is not None:
+        if preset not in PRESETS:
+            raise InvalidOperation(f"unknown preset {preset!r}; one of {', '.join(PRESETS)}")
+        return [dict(fx) for fx in PRESETS[preset][1]]
+    return [{_camel(k): v for k, v in raw.items()} for raw in effects or []]
 
 
 def _camel(key: str) -> str:

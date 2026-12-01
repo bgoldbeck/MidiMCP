@@ -149,6 +149,10 @@ class EffectIn(BaseModel):
     attackMs: float | None = Field(default=None, description="compressor: 0.1-200 (10)")
     releaseMs: float | None = Field(default=None, description="compressor: 5-2000 (150)")
     makeupDb: float | None = Field(default=None, description="compressor: 0-24 (0)")
+    sidechain: str | None = Field(
+        default=None,
+        description="compressor: a track id whose dry sound drives it (e.g. kick ducks pad)",
+    )
     # delay
     timeMs: float | None = Field(default=None, description="delay: 10-2000 ms (250)")
     beats: float | None = Field(default=None, description="delay: quarter notes, overrides ms")
@@ -174,6 +178,11 @@ class EffectIn(BaseModel):
     mix: float | None = Field(
         default=None, description="delay/reverb/distortion/bitcrush: 0 dry .. 1 wet"
     )
+
+
+class SendIn(BaseModel):
+    busId: str
+    levelDb: float = Field(default=-6.0, ge=-60, le=6, description="Send level in dB")
 
 
 class HarmonyIn(BaseModel):
@@ -1508,10 +1517,84 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
 
     @server.tool()
     @_tool_errors
+    def set_bus(
+        project_id: str,
+        expected_revision: int,
+        bus_id: str,
+        name: str | None = None,
+        preset: Annotated[str | None, Field(description="Effect preset for the bus")] = None,
+        effects: Annotated[
+            list[EffectIn] | None, Field(description="The bus effect chain in order")
+        ] = None,
+        gain_db: Annotated[float | None, Field(ge=-60, le=12)] = None,
+        mute: bool | None = None,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Create or change a bus (max 8): a mix channel with no notes. Use one as a shared
+        effect return (e.g. a "hall" bus with retro-hall at mix 1.0 that several tracks
+        send to) or as a group ("drums", "strings") that tracks route their output to so
+        one chain and one fader treat them together. Omitted settings keep their value.
+        Audio renders only; MIDI export ignores buses."""
+        chain = None if effects is None else [fx.model_dump(exclude_none=True) for fx in effects]
+        return service.set_bus(
+            project_id,
+            expected_revision=expected_revision,
+            bus_id=bus_id,
+            name=name,
+            effects=chain,
+            preset=preset,
+            gain_db=gain_db,
+            mute=mute,
+            operation_id=operation_id,
+        ).to_dict()
+
+    @server.tool()
+    @_tool_errors
+    def remove_bus(
+        project_id: str, expected_revision: int, bus_id: str, operation_id: str | None = None
+    ) -> dict[str, Any]:
+        """Delete a bus. Tracks routed to it go back to the master mix; sends to it go."""
+        return service.remove_bus(
+            project_id,
+            expected_revision=expected_revision,
+            bus_id=bus_id,
+            operation_id=operation_id,
+        ).to_dict()
+
+    @server.tool()
+    @_tool_errors
+    def set_track_routing(
+        project_id: str,
+        expected_revision: int,
+        track_id: str,
+        output: Annotated[
+            str | None,
+            Field(description='A bus id to route the track into, or "master"; omit to keep'),
+        ] = None,
+        sends: Annotated[
+            list[SendIn] | None,
+            Field(description="Replaces the track's sends (after its effects); [] clears"),
+        ] = None,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Route a track: its output (a group bus or the master mix) and its sends to
+        effect buses. A routed track no longer reaches the master directly."""
+        return service.set_track_routing(
+            project_id,
+            expected_revision=expected_revision,
+            track_id=track_id,
+            output=None if output in (None, "master") else output,
+            set_output=output is not None,
+            sends=None if sends is None else [s.model_dump() for s in sends],
+            operation_id=operation_id,
+        ).to_dict()
+
+    @server.tool()
+    @_tool_errors
     def get_mix(project_id: str, revision: int | None = None) -> dict[str, Any]:
         """The mixer in one call: each track's gain, pan, mute, solo, whether it is heard,
-        its note range, and the range of its volume, pan and expression automation.
-        Read-only."""
+        its note range, sends, effects, output bus and automation ranges, plus the buses
+        with their inputs. Read-only."""
         return service.get_mix(project_id, revision=revision)
 
     @server.tool()

@@ -181,6 +181,27 @@ def scale_tempo(score: Score, speed: float) -> Score:
     return score.model_copy(update={"timeline": timeline})
 
 
+def _needs_own_stem(track) -> bool:
+    return bool(track.effects or track.output or track.sends)
+
+
+def _read_float(path: Path) -> np.ndarray:
+    """A 16-bit stereo WAV as float frames (full scale 1.0)."""
+    with wave.open(str(path), "rb") as reader:
+        pcm = np.frombuffer(reader.readframes(reader.getnframes()), dtype="<i2")
+    return pcm.reshape(-1, 2).astype(np.float64) / 32768.0
+
+
+def _write_float(path: Path, signal: np.ndarray, rate: int) -> int:
+    """Write float frames as 16-bit stereo; return how many samples clipped."""
+    scaled = np.round(signal * 32768.0)
+    clipped = int(np.count_nonzero((scaled < -32768) | (scaled > 32767)))
+    with wave.open(str(path), "wb") as writer:
+        writer.setparams((2, 2, rate, 0, "NONE", "not compressed"))
+        writer.writeframes(np.clip(scaled, -32768, 32767).astype("<i2").tobytes())
+    return clipped
+
+
 def _tail_ticks(seconds: float, scaled: Score) -> int:
     """Ticks that last ``seconds`` at the tempo in force at the song end."""
     t = scaled.timeline
@@ -256,7 +277,7 @@ class Renderer:
         end = total if end_tick is None else end_tick
         if not 0 <= start < end <= total:
             raise RenderError(f"render range must satisfy 0 <= start < end <= {total}")
-        if any(getattr(t, "sampler", None) or t.effects for t in score.tracks):
+        if score.routed or any(getattr(t, "sampler", None) or t.effects for t in score.tracks):
             return self._render_sampled(score, speed, start, end, include_muted, tail)
         issues = sound_profile_issues(score, self.registry)
         if issues:
@@ -302,6 +323,7 @@ class Renderer:
             "tail": tail,
             "mixer": "aligned-s16-wide-saturate-v1",
             "effects": EFFECTS_VERSION,
+            "routing": "buses-sends-sidechain-1",
         }
         return hashlib.sha256(canonical_json_bytes(payload)).hexdigest()[:40]
 
@@ -311,10 +333,22 @@ class Renderer:
             raise RenderBlocked("nothing to render: no audible notes")
         gm_tracks = [t for t in audible if not getattr(t, "sampler", None)]
         sampled = [t for t in audible if getattr(t, "sampler", None)]
-        # GM tracks without effects share one synth pass; each effected one gets its own
-        # stem so its chain hears only that track.
-        dry_gm = [t for t in gm_tracks if not t.effects]
-        wet_gm = [t for t in gm_tracks if t.effects]
+        # GM tracks without effects or routing share one synth pass; every other track
+        # gets its own stem so its chain, bus and sends hear only that track.
+        dry_gm = [t for t in gm_tracks if not _needs_own_stem(t)]
+        own = [t for t in audible if t not in dry_gm]
+        # Sidechain keys: the dry sound of the named track, heard or not.
+        key_ids = sorted(
+            {
+                fx.sidechain
+                for chain in [t.effects for t in audible] + [b.effects for b in score.buses]
+                for fx in chain
+                if getattr(fx, "sidechain", None)
+            }
+        )
+        key_tracks = [t for t in score.tracks if t.id in key_ids and t.notes]
+        sampled = [t for t in {t.id: t for t in sampled + key_tracks}.values() if t.sampler]
+        gm_tracks = gm_tracks + [t for t in key_tracks if not t.sampler and t not in gm_tracks]
         patches = {}
         if sampled and self.samplers is None:
             raise RenderUnavailable("sampler registry is unavailable")
@@ -351,28 +385,61 @@ class Renderer:
             cached = target.is_file()
             if not cached:
                 with tempfile.TemporaryDirectory(dir=self.cache_dir, prefix=".stems-") as work:
-                    stems = []
-                    fx_clipped = 0
+                    work_dir = Path(work)
                     total_ticks = score.timeline.total_ticks
-                    groups = [dry_gm] if dry_gm else []
-                    groups += [[track] for track in wet_gm]
-                    for index, tracks in enumerate(groups):
-                        path = Path(work) / f"gm-{index}.wav"
-                        part = score.model_copy(update={"tracks": tracks})
+
+                    def raw_stem(track) -> Path:
+                        path = work_dir / f"raw-{track.id}.wav"
+                        if not path.exists():
+                            part = score.model_copy(update={"tracks": [track]})
+                            if track.sampler:
+                                self._render_sample(path, part, patches[track.id], speed)
+                            else:
+                                self._render_to(
+                                    path, part, Path(bank.path), speed, 0, total_ticks, True, True
+                                )
+                        return path
+
+                    stems: list[Path] = []
+                    fx_clipped = 0
+                    if dry_gm:
+                        path = work_dir / "gm-dry.wav"
+                        part = score.model_copy(update={"tracks": dry_gm})
                         self._render_to(
                             path, part, Path(bank.path), speed, 0, total_ticks, True, True
                         )
-                        if tracks[0].effects:
-                            fx_clipped += self._apply_effects(path, tracks[0], score, speed)
                         stems.append(path)
-                    for index, track in enumerate(sampled):
-                        path = Path(work) / f"sample-{index}.wav"
-                        # One patch / track / process: the sfizz CLI ignores channels/programs.
-                        stem_score = score.model_copy(update={"tracks": [track]})
-                        self._render_sample(path, stem_score, patches[track.id], speed)
+                    keys = {track.id: raw_stem(track) for track in key_tracks}
+                    bus_inputs: dict[str, list[tuple[Path, float]]] = {
+                        b.id: [] for b in score.buses
+                    }
+                    for track in own:
+                        path = raw_stem(track)
                         if track.effects:
-                            fx_clipped += self._apply_effects(path, track, score, speed)
+                            processed = work_dir / f"fx-{track.id}.wav"
+                            shutil.copyfile(path, processed)
+                            fx_clipped += self._apply_effects(
+                                processed, track.effects, track.id, score, speed, keys
+                            )
+                            path = processed
+                        if track.output is None:
+                            stems.append(path)
+                        else:
+                            bus_inputs[track.output].append((path, 0.0))
+                        for send in track.sends:
+                            bus_inputs[send.bus_id].append((path, send.level_db))
+                    for bus in score.buses:
+                        if bus.mute or not bus_inputs[bus.id]:
+                            continue
+                        path = work_dir / f"bus-{bus.id}.wav"
+                        fx_clipped += self._mix_bus(
+                            path, bus, bus_inputs[bus.id], score, speed, keys
+                        )
                         stems.append(path)
+                    if not stems:
+                        raise RenderBlocked(
+                            "nothing to render: every audible track is on a muted bus"
+                        )
                     first = tick_to_frame(start, score, speed, self.profile.sample_rate)
                     last = tick_to_frame(end, score, speed, self.profile.sample_rate)
                     if with_tail:
@@ -442,28 +509,39 @@ class Renderer:
             detail = (completed.stderr or completed.stdout).strip()[-500:]
             raise RenderError(f"sfizz failed (exit {completed.returncode}): {detail}")
 
-    def _apply_effects(self, path: Path, track, score: Score, speed: float) -> int:
-        """Run ``track``'s effect chain over the stem at ``path`` in place; return the
-        number of samples that clipped when written back to 16-bit."""
-        with wave.open(str(path), "rb") as reader:
-            params = reader.getparams()
-            pcm = np.frombuffer(reader.readframes(reader.getnframes()), dtype="<i2")
-        signal = pcm.reshape(-1, 2).astype(np.float64) / 32768.0
+    def _run_chain(self, signal, chain, owner: str, score: Score, speed: float, keys):
         tempo = scale_tempo(score, speed).timeline.tempo_us_per_quarter
-        out = apply_chain(
+        detectors = {
+            index: _read_float(keys[fx.sidechain])
+            for index, fx in enumerate(chain)
+            if getattr(fx, "sidechain", None) and fx.sidechain in keys
+        }
+        return apply_chain(
             signal,
-            track.effects,
+            chain,
             rate=self.profile.sample_rate,
             tempo_us=tempo,
-            track_id=track.id,
+            track_id=owner,
+            keys=detectors,
         )
-        scaled = np.round(out * 32768.0)
-        clipped = int(np.count_nonzero((scaled < -32768) | (scaled > 32767)))
-        data = np.clip(scaled, -32768, 32767).astype("<i2")
-        with wave.open(str(path), "wb") as writer:
-            writer.setparams(params)
-            writer.writeframes(data.tobytes())
-        return clipped
+
+    def _apply_effects(self, path: Path, chain, owner: str, score: Score, speed, keys) -> int:
+        """Run ``chain`` over the stem at ``path`` in place; return the number of samples
+        that clipped when written back to 16-bit."""
+        out = self._run_chain(_read_float(path), chain, owner, score, speed, keys)
+        return _write_float(path, out, self.profile.sample_rate)
+
+    def _mix_bus(self, path: Path, bus, inputs, score: Score, speed: float, keys) -> int:
+        """Sum a bus's inputs (each at its send level), run its chain, apply its gain."""
+        total = np.zeros((0, 2))
+        for source, level_db in inputs:
+            signal = _read_float(source) * 10 ** (level_db / 20)
+            if len(signal) > len(total):
+                total, signal = signal, total
+            total[: len(signal)] += signal
+        if bus.effects:
+            total = self._run_chain(total, bus.effects, bus.id, score, speed, keys)
+        return _write_float(path, total * 10 ** (bus.gain_db / 20), self.profile.sample_rate)
 
     def _mix_stems(self, stems, dest, *, first, frames):
         """Bounded-memory wide integer sum, one final saturation; short stems pad with zero.
