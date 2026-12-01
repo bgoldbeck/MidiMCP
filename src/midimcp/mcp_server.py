@@ -1601,6 +1601,13 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
         start_bar: RangeStartBar = None,
         end_bar: RangeEndBar = None,
         revision: int | None = None,
+        mode: Annotated[
+            Literal["estimate", "rendered"],
+            Field(
+                description="estimate: instant, from the notes; rendered: renders each "
+                "track and measures LUFS, true peak, real bands and stereo image (slower)"
+            ),
+        ] = "estimate",
     ) -> dict[str, Any]:
         """Where each part sits in the mix, estimated from the notes (no render, instant):
         per track pan, levelDb (relative), height (mean pitch), width, activity; its
@@ -1615,6 +1622,10 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
             if start_bar is None and end_bar is None
             else _range(score, start_bar, end_bar or start_bar, None, None)
         )
+        if mode == "rendered":
+            from midimcp.views import rendered_snapshot
+
+            return rendered_snapshot(ctx, project_id, start_tick=lo, end_tick=hi, revision=revision)
         return service.mix_snapshot(project_id, start_tick=lo, end_tick=hi, revision=revision)
 
     @server.tool()
@@ -2093,13 +2104,29 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
         bitrate: Annotated[
             Literal[128, 192, 256, 320], Field(description="MP3 kbps (mp3 only)")
         ] = 192,
+        loudness_lufs: Annotated[
+            float | None,
+            Field(
+                ge=-30,
+                le=-5,
+                description="wav/mp3: normalise to this integrated loudness (-14 streaming, "
+                "-16 to -18 game music); true peak is held at or under -1 dBTP",
+            ),
+        ] = None,
     ) -> dict[str, Any]:
         """Write an export into the project's exports folder; the user downloads it from the
         web UI (downloadPath). json = score + brief; mp3 = rendered audio encoded with LAME;
         stems = a zip with one full-length WAV per unmuted track (for mixing in a DAW or
-        adaptive music in a game engine)."""
+        adaptive music in a game engine). With loudness_lufs the result reports measured
+        and result LUFS, the gain and whether the peak ceiling limited it."""
         return export_project_files(
-            ctx, project_id, format, revision=revision, speed=speed, bitrate=bitrate
+            ctx,
+            project_id,
+            format,
+            revision=revision,
+            speed=speed,
+            bitrate=bitrate,
+            loudness_lufs=loudness_lufs,
         )
 
     register_sfx_tools(server, ctx, _tool_errors)

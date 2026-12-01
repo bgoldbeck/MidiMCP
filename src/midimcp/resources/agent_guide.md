@@ -131,7 +131,7 @@ Movement makes a mix feel alive. `automate_curve` draws one in a call: a filter 
 
 ## Checking the mix
 
-Run `mix_snapshot` on the last few bars after a big change and on the whole song before you finish. Fix `high` overlaps first, using the suggestion it gives (they name the tool), then run it again. Two parts with the same height and pan are fighting even if the notes differ. Fill an empty band only when the song needs it.
+Run `mix_snapshot` on the last few bars after a big change and on the whole song before you finish. Fix `high` overlaps first, using the suggestion it gives (they name the tool), then run it again. Two parts with the same height and pan are fighting even if the notes differ. Fill an empty band only when the song needs it. Before delivering, run it once with `mode: "rendered"` to check real levels and true peak, and export with `loudness_lufs` when the user names a target (about -16 LUFS suits game music).
 
 ## Patterns and markers
 
