@@ -11,14 +11,12 @@ render is 80% as long with unchanged pitch.
 
 from __future__ import annotations
 
-import array
 import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
-import sys
 import tempfile
 import threading
 import wave
@@ -29,6 +27,9 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Final
 
+import numpy as np
+
+from midimcp.effects import EFFECTS_VERSION, apply_chain
 from midimcp.midi import export_midi_bytes
 from midimcp.model.score import Score
 from midimcp.music.timing import map_microseconds
@@ -255,7 +256,7 @@ class Renderer:
         end = total if end_tick is None else end_tick
         if not 0 <= start < end <= total:
             raise RenderError(f"render range must satisfy 0 <= start < end <= {total}")
-        if any(getattr(t, "sampler", None) for t in score.tracks):
+        if any(getattr(t, "sampler", None) or t.effects for t in score.tracks):
             return self._render_sampled(score, speed, start, end, include_muted, tail)
         issues = sound_profile_issues(score, self.registry)
         if issues:
@@ -300,6 +301,7 @@ class Renderer:
             "includeMuted": muted,
             "tail": tail,
             "mixer": "aligned-s16-wide-saturate-v1",
+            "effects": EFFECTS_VERSION,
         }
         return hashlib.sha256(canonical_json_bytes(payload)).hexdigest()[:40]
 
@@ -309,6 +311,10 @@ class Renderer:
             raise RenderBlocked("nothing to render: no audible notes")
         gm_tracks = [t for t in audible if not getattr(t, "sampler", None)]
         sampled = [t for t in audible if getattr(t, "sampler", None)]
+        # GM tracks without effects share one synth pass; each effected one gets its own
+        # stem so its chain hears only that track.
+        dry_gm = [t for t in gm_tracks if not t.effects]
+        wet_gm = [t for t in gm_tracks if t.effects]
         patches = {}
         if sampled and self.samplers is None:
             raise RenderUnavailable("sampler registry is unavailable")
@@ -346,24 +352,26 @@ class Renderer:
             if not cached:
                 with tempfile.TemporaryDirectory(dir=self.cache_dir, prefix=".stems-") as work:
                     stems = []
-                    if bank is not None:
-                        path = Path(work) / "gm.wav"
+                    fx_clipped = 0
+                    total_ticks = score.timeline.total_ticks
+                    groups = [dry_gm] if dry_gm else []
+                    groups += [[track] for track in wet_gm]
+                    for index, tracks in enumerate(groups):
+                        path = Path(work) / f"gm-{index}.wav"
+                        part = score.model_copy(update={"tracks": tracks})
                         self._render_to(
-                            path,
-                            gm_score,
-                            Path(bank.path),
-                            speed,
-                            0,
-                            score.timeline.total_ticks,
-                            True,
-                            True,
+                            path, part, Path(bank.path), speed, 0, total_ticks, True, True
                         )
+                        if tracks[0].effects:
+                            fx_clipped += self._apply_effects(path, tracks[0], score, speed)
                         stems.append(path)
                     for index, track in enumerate(sampled):
                         path = Path(work) / f"sample-{index}.wav"
                         # One patch / track / process: the sfizz CLI ignores channels/programs.
                         stem_score = score.model_copy(update={"tracks": [track]})
                         self._render_sample(path, stem_score, patches[track.id], speed)
+                        if track.effects:
+                            fx_clipped += self._apply_effects(path, track, score, speed)
                         stems.append(path)
                     first = tick_to_frame(start, score, speed, self.profile.sample_rate)
                     last = tick_to_frame(end, score, speed, self.profile.sample_rate)
@@ -371,6 +379,7 @@ class Renderer:
                         last += round(self.profile.tail_seconds * self.profile.sample_rate)
                     output = Path(work) / "mix.wav"
                     clipped = self._mix_stems(stems, output, first=first, frames=last - first)
+                    clipped += fx_clipped
                     clipping_path.write_text(json.dumps({"clippedSamples": clipped}))
                     os.replace(output, target)
             result = self._result(target, key, score, speed, start, end, cached=cached)
@@ -433,6 +442,29 @@ class Renderer:
             detail = (completed.stderr or completed.stdout).strip()[-500:]
             raise RenderError(f"sfizz failed (exit {completed.returncode}): {detail}")
 
+    def _apply_effects(self, path: Path, track, score: Score, speed: float) -> int:
+        """Run ``track``'s effect chain over the stem at ``path`` in place; return the
+        number of samples that clipped when written back to 16-bit."""
+        with wave.open(str(path), "rb") as reader:
+            params = reader.getparams()
+            pcm = np.frombuffer(reader.readframes(reader.getnframes()), dtype="<i2")
+        signal = pcm.reshape(-1, 2).astype(np.float64) / 32768.0
+        tempo = scale_tempo(score, speed).timeline.tempo_us_per_quarter
+        out = apply_chain(
+            signal,
+            track.effects,
+            rate=self.profile.sample_rate,
+            tempo_us=tempo,
+            track_id=track.id,
+        )
+        scaled = np.round(out * 32768.0)
+        clipped = int(np.count_nonzero((scaled < -32768) | (scaled > 32767)))
+        data = np.clip(scaled, -32768, 32767).astype("<i2")
+        with wave.open(str(path), "wb") as writer:
+            writer.setparams(params)
+            writer.writeframes(data.tobytes())
+        return clipped
+
     def _mix_stems(self, stems, dest, *, first, frames):
         """Bounded-memory wide integer sum, one final saturation; short stems pad with zero.
 
@@ -458,18 +490,12 @@ class Renderer:
                 remaining = frames
                 while remaining:
                     count = min(remaining, 8192)
-                    mixed = [0] * (count * 2)
+                    mixed = np.zeros(count * 2, dtype=np.int32)
                     for reader in readers:
-                        samples = array.array("h", reader.readframes(count))
-                        if sys.byteorder != "little":
-                            samples.byteswap()
-                        for index, value in enumerate(samples):
-                            mixed[index] += value
-                    clipped += sum(value < -32768 or value > 32767 for value in mixed)
-                    output = array.array("h", (max(-32768, min(32767, value)) for value in mixed))
-                    if sys.byteorder != "little":
-                        output.byteswap()
-                    writer.writeframes(output.tobytes())
+                        samples = np.frombuffer(reader.readframes(count), dtype="<i2")
+                        mixed[: len(samples)] += samples
+                    clipped += int(np.count_nonzero((mixed < -32768) | (mixed > 32767)))
+                    writer.writeframes(np.clip(mixed, -32768, 32767).astype("<i2").tobytes())
                     remaining -= count
         return clipped
 

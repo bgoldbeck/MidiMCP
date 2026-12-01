@@ -125,6 +125,57 @@ class TempoPointIn(BaseModel):
     )
 
 
+class EffectIn(BaseModel):
+    """One effect in a track's chain. Fields that do not belong to the type are refused;
+    omitted fields take the effect's default."""
+
+    type: Literal[
+        "eq", "compressor", "delay", "reverb", "distortion", "bitcrush", "filter", "width"
+    ]
+    # eq
+    lowCutHz: float | None = Field(default=None, description="eq: 0-2000 Hz, 0 = off")
+    highCutHz: float | None = Field(default=None, description="eq: 0-22000 Hz, 0 = off")
+    lowGainDb: float | None = Field(default=None, description="eq: low shelf, -24..24 dB")
+    lowHz: float | None = Field(default=None, description="eq: low shelf corner (200)")
+    midGainDb: float | None = Field(default=None, description="eq: bell, -24..24 dB")
+    midHz: float | None = Field(default=None, description="eq: bell centre (1000)")
+    midQ: float | None = Field(default=None, description="eq: bell Q 0.3-10 (1)")
+    highGainDb: float | None = Field(default=None, description="eq: high shelf, -24..24 dB")
+    highHz: float | None = Field(default=None, description="eq: high shelf corner (5000)")
+    # compressor
+    thresholdDb: float | None = Field(default=None, description="compressor: -60..0 (-18)")
+    ratio: float | None = Field(default=None, description="compressor: 1-20 (3)")
+    kneeDb: float | None = Field(default=None, description="compressor: 0-24 (6)")
+    attackMs: float | None = Field(default=None, description="compressor: 0.1-200 (10)")
+    releaseMs: float | None = Field(default=None, description="compressor: 5-2000 (150)")
+    makeupDb: float | None = Field(default=None, description="compressor: 0-24 (0)")
+    # delay
+    timeMs: float | None = Field(default=None, description="delay: 10-2000 ms (250)")
+    beats: float | None = Field(default=None, description="delay: quarter notes, overrides ms")
+    feedback: float | None = Field(default=None, description="delay: 0-0.9 (0.35)")
+    pingPong: bool | None = Field(default=None, description="delay: alternate left/right")
+    # reverb
+    decay: float | None = Field(default=None, description="reverb: 0.1-8 s (1.8)")
+    damping: float | None = Field(default=None, description="reverb: 0-1, 1 = dark (0.5)")
+    predelayMs: float | None = Field(default=None, description="reverb: 0-200 ms (15)")
+    # distortion / bitcrush
+    drive: float | None = Field(default=None, description="distortion: 0-1 (0.4)")
+    bits: int | None = Field(default=None, description="bitcrush: 2-16 (8)")
+    sampleRate: float | None = Field(default=None, description="bitcrush: 1000-48000 Hz")
+    # filter
+    mode: Literal["lowpass", "highpass", "bandpass"] | None = None
+    cutoffHz: float | None = Field(default=None, description="filter: 20-20000 Hz (2000)")
+    resonance: float | None = Field(default=None, description="filter: Q 0.5-10 (0.707)")
+    # width
+    amount: float | None = Field(
+        default=None, description="width: 0 mono, 1 unchanged, 2 extra wide (1.4)"
+    )
+    # shared
+    mix: float | None = Field(
+        default=None, description="delay/reverb/distortion/bitcrush: 0 dry .. 1 wet"
+    )
+
+
 class HarmonyIn(BaseModel):
     startTick: int
     durationTicks: int
@@ -1407,6 +1458,51 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
             expected_revision=expected_revision,
             points=converted,
             resolution_ticks=resolution_ticks,
+            operation_id=operation_id,
+        ).to_dict()
+
+    @server.tool()
+    @_tool_errors
+    def list_effect_presets() -> dict[str, Any]:
+        """Named track effect chains for set_effects, with what each is for and its full
+        settings (copy one into set_effects' effects list to adjust a parameter)."""
+        from midimcp.effects import PRESETS
+
+        return {
+            "presets": [
+                {"name": name, "description": text, "effects": chain}
+                for name, (text, chain) in PRESETS.items()
+            ]
+        }
+
+    @server.tool()
+    @_tool_errors
+    def set_effects(
+        project_id: str,
+        expected_revision: int,
+        track_id: str,
+        preset: Annotated[
+            str | None, Field(description="A name from list_effect_presets, e.g. retro-hall")
+        ] = None,
+        effects: Annotated[
+            list[EffectIn] | None,
+            Field(description="The whole chain in order (max 8); [] removes every effect"),
+        ] = None,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Set a track's audio effect chain (give preset or effects). Effects process the
+        track's own audio before the mix, in order: eq (cuts, shelves, a bell), compressor,
+        delay (ms or beats), reverb, distortion, bitcrush, filter, width (stereo spread;
+        above 1 widens even a mono part). They apply to WAV/MP3/stems renders and browser
+        playback; MIDI export stays dry. Each effected track renders separately, so
+        renders take longer."""
+        chain = None if effects is None else [fx.model_dump(exclude_none=True) for fx in effects]
+        return service.set_effects(
+            project_id,
+            expected_revision=expected_revision,
+            track_id=track_id,
+            effects=chain,
+            preset=preset,
             operation_id=operation_id,
         ).to_dict()
 

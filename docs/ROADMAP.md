@@ -105,6 +105,7 @@ Plan: the "MidiMCP DAW and Sound Effects Plan" doc (2026-11-30). Intent-level MC
 | 45 | ✅ Patterns (clips) and point markers | `feature/patterns-and-markers` | Score schema 1.4.0: `patterns`, per-track `placements`, `markers`. `save_pattern` (capture or notes; editing rewrites every placement), `place_pattern` (repeat, transpose), `remove_placements`, `delete_pattern`, `set_markers` (MIDI cue markers, imported back); bar edits move placements and markers |
 | 46 | ✅ Solo, volume and pan automation, `get_mix` | `feature/mix-controls` | Schema 1.5.0: track `solo` (render and playback respect it; web UI checkbox), `volume` (CC7) and `pan` (CC10) lanes resting at the track gain and pan, MIDI round trip, `get_mix`. Stereo `width` moves to item 20, since it needs per-track stems |
 | 47 | ✅ MIDI-native sends: reverb, chorus, brightness | `feature/midi-sends` | Schema 1.7.0: per-track `reverbSend` (CC91), `chorusSend` (CC93) and `brightness` (CC74 plus the SF2 filter-cutoff NRPN FluidSynth obeys), lanes `reverb`, `chorus`, `brightness`, MIDI round trip, `get_mix`; sampled tracks refuse them |
+| 48 | ✅ Per-track audio effect chain with presets and stereo width | `feature/track-effect-chain` | Schema 1.8.0 `effects`: EQ, compressor, delay (ms or beats, ping-pong), reverb, distortion, bitcrush, filter and width on each track's own stem before the mix; 16 named presets; `set_effects`, `list_effect_presets`; NumPy mixer |
 
 ## Open decisions (owner input welcome, safe defaults used meanwhile)
 

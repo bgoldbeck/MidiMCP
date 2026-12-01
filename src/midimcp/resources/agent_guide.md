@@ -123,6 +123,8 @@ Use `get_mix` to see levels and pans in one call. Fade a part in or out with `se
 
 Give parts a place in the room with `update_track`: `reverb_send` 30–60 pushes a part back (pads, strings, distant flutes), near 0 keeps it close and dry (bass, drums, a lead that must speak); `chorus_send` 20–50 thickens pads and strings. `brightness` below 64 muffles a part (a dream, underwater, a far-off band); a `brightness` lane ramp from about 20 up to 64 is a filter sweep into a section.
 
+For more than the synth's own sends, give a track an effect chain with `set_effects`. Start from a preset (`list_effect_presets`): `retro-hall` or `cathedral` for space, `vocal-gentle` on a lead, `tight-bass`, `punchy-drums`, `wide-pad`, `dotted-echo` for a lead that answers itself, `telephone` or `underwater` for a scene, `chip-crush` or `lo-fi` for colour. To adjust one, copy its `effects` from the preset list and change a value. Use effects on the few parts that need them: each effected track renders on its own, and a reverb effect on top of a big `reverb_send` gets muddy.
+
 ## Patterns and markers
 
 For a groove, ostinato or drum beat that repeats, write it once, `save_pattern` it (from the track's bars), then `place_pattern` with `repeat`. To change every repeat, save the pattern again. To vary one repeat, `remove_placements` it with `keep_notes=true` and edit those notes. Use `set_markers` for cues the game cares about ("boss enters", "loop point").
