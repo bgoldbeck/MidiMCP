@@ -197,6 +197,15 @@ Sidechain: a `compressor` effect (on a track or a bus) with `sidechain: "<track 
 
 Rendering: every track with effects, an output bus or sends renders as its own stem; each bus sums its inputs as floating point, runs its chain and gain, and joins the master sum. Plain routing changes nothing audible beyond rounding. Buses are audio only: MIDI export ignores them (`EFFECTS_AUDIO_ONLY` warning). Stems export solos each track in turn, so a track routed through a bus with a compressor will not add up exactly. `get_mix` shows each track's output and sends, and each bus with its inputs and senders.
 
+## Effect automation and curves (feature 50)
+
+| Tool | What it does |
+|---|---|
+| `set_effect_automation` | Points for one effect parameter (`effect` index, `param`) on a track or bus in a bar/tick range; values glide between points |
+| `automate_curve` | A shaped curve over a range in one call, on a MIDI `lane` of a track or an `effect`/`param` of a track or bus: `linear`, `exponential` (even in ratio, best for Hz), `sine`, `triangle`, `square` (LFOs with `cycles`), `steps` |
+
+Automatable parameters: filter `cutoffHz` (a sweep, rendered with short-time spectra), reverb, delay and bitcrush `mix`, distortion `drive` and `mix`, width `amount`. MIDI lanes from `automate_curve` are whole numbers with repeats dropped (they are steps). `set_effects` and `set_bus` keep a lane while the effect at its index keeps its type, and drop it otherwise. Insert, delete, duplicate and move bars carry effect lanes with the music.
+
 ## Tempo map (feature 23)
 
 `set_tempo_map` replaces the tempo changes: points by `bar` or `tick` with `bpm`; `rampToNext` glides in a straight line (in BPM) to the next point, stored as steps every beat (`resolution_ticks`). A point at bar 1 sets the starting tempo. Durations, renders, browser playback and MIDI export (`set_tempo` events, imported back) follow the map, and bar editing moves it with the music. Meter changes are not supported yet.

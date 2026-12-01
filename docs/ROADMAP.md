@@ -107,7 +107,7 @@ Plan: the "MidiMCP DAW and Sound Effects Plan" doc (2026-11-30). Intent-level MC
 | 47 | ✅ MIDI-native sends: reverb, chorus, brightness | `feature/midi-sends` | Schema 1.7.0: per-track `reverbSend` (CC91), `chorusSend` (CC93) and `brightness` (CC74 plus the SF2 filter-cutoff NRPN FluidSynth obeys), lanes `reverb`, `chorus`, `brightness`, MIDI round trip, `get_mix`; sampled tracks refuse them |
 | 48 | ✅ Per-track audio effect chain with presets and stereo width | `feature/track-effect-chain` | Schema 1.8.0 `effects`: EQ, compressor, delay (ms or beats, ping-pong), reverb, distortion, bitcrush, filter and width on each track's own stem before the mix; 16 named presets; `set_effects`, `list_effect_presets`; NumPy mixer |
 | 49 | ✅ Buses, sends and sidechain | `feature/buses-and-sidechain` | Schema 1.9.0: `buses` with their own effect chain, gain and mute; per-track `output` routing and post-effect `sends`; compressor `sidechain` from any track (muted ghost tracks too); `set_bus`, `remove_bus`, `set_track_routing`; `get_mix` shows routing |
-| 50 | 🟨 Effect automation and `automate_curve` | `feature/effect-automation` | Effect parameters that change over time (filter sweeps, reverb and delay throws, width), and one-call curve shapes for every lane |
+| 50 | ✅ Effect automation and `automate_curve` | `feature/effect-automation` | Schema 1.10.0 `effectAutomation` on tracks and buses (filter cutoff sweeps, reverb/delay/bitcrush/distortion mix, drive, width) gliding between points; `set_effect_automation`; `automate_curve` with linear, exponential, sine, triangle, square and steps for MIDI lanes and effect parameters; bar edits carry the lanes |
 
 ## Open decisions (owner input welcome, safe defaults used meanwhile)
 

@@ -29,9 +29,10 @@ from typing import Final
 
 import numpy as np
 
-from midimcp.effects import EFFECTS_VERSION, apply_chain
+from midimcp.effects import EFFECTS_VERSION, apply_chain, lane_curve
 from midimcp.midi import export_midi_bytes
 from midimcp.model.score import Score
+from midimcp.music.fx_lanes import LOG_PARAMS
 from midimcp.music.timing import map_microseconds
 from midimcp.sampler import SamplerError, SamplerRegistry
 from midimcp.soundbanks import SoundbankRegistry, sound_profile_issues
@@ -418,9 +419,7 @@ class Renderer:
                         if track.effects:
                             processed = work_dir / f"fx-{track.id}.wav"
                             shutil.copyfile(path, processed)
-                            fx_clipped += self._apply_effects(
-                                processed, track.effects, track.id, score, speed, keys
-                            )
+                            fx_clipped += self._apply_effects(processed, track, score, speed, keys)
                             path = processed
                         if track.output is None:
                             stems.append(path)
@@ -509,26 +508,39 @@ class Renderer:
             detail = (completed.stderr or completed.stdout).strip()[-500:]
             raise RenderError(f"sfizz failed (exit {completed.returncode}): {detail}")
 
-    def _run_chain(self, signal, chain, owner: str, score: Score, speed: float, keys):
+    def _run_chain(self, signal, owner, score: Score, speed: float, keys):
+        """Run ``owner``'s (a track's or bus's) chain, with its sidechain keys and its
+        effect automation turned into per-frame curves."""
+        chain = owner.effects
         tempo = scale_tempo(score, speed).timeline.tempo_us_per_quarter
         detectors = {
             index: _read_float(keys[fx.sidechain])
             for index, fx in enumerate(chain)
             if getattr(fx, "sidechain", None) and fx.sidechain in keys
         }
+        rate = self.profile.sample_rate
+        curves = {
+            (lane.effect, lane.param): lane_curve(
+                [(tick_to_frame(p.tick, score, speed, rate), p.value) for p in lane.points],
+                len(signal),
+                log=lane.param in LOG_PARAMS,
+            )
+            for lane in owner.effect_automation
+        }
         return apply_chain(
             signal,
             chain,
-            rate=self.profile.sample_rate,
+            rate=rate,
             tempo_us=tempo,
-            track_id=owner,
+            track_id=owner.id,
             keys=detectors,
+            curves=curves,
         )
 
-    def _apply_effects(self, path: Path, chain, owner: str, score: Score, speed, keys) -> int:
-        """Run ``chain`` over the stem at ``path`` in place; return the number of samples
-        that clipped when written back to 16-bit."""
-        out = self._run_chain(_read_float(path), chain, owner, score, speed, keys)
+    def _apply_effects(self, path: Path, owner, score: Score, speed, keys) -> int:
+        """Run ``owner``'s chain over the stem at ``path`` in place; return the number of
+        samples that clipped when written back to 16-bit."""
+        out = self._run_chain(_read_float(path), owner, score, speed, keys)
         return _write_float(path, out, self.profile.sample_rate)
 
     def _mix_bus(self, path: Path, bus, inputs, score: Score, speed: float, keys) -> int:
@@ -540,7 +552,7 @@ class Renderer:
                 total, signal = signal, total
             total[: len(signal)] += signal
         if bus.effects:
-            total = self._run_chain(total, bus.effects, bus.id, score, speed, keys)
+            total = self._run_chain(total, bus, score, speed, keys)
         return _write_float(path, total * 10 ** (bus.gain_db / 20), self.profile.sample_rate)
 
     def _mix_stems(self, stems, dest, *, first, frames):

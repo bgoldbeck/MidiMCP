@@ -185,6 +185,11 @@ class SendIn(BaseModel):
     levelDb: float = Field(default=-6.0, ge=-60, le=6, description="Send level in dB")
 
 
+class EffectPointIn(BaseModel):
+    tick: int = Field(ge=0, description="Absolute tick; values glide to the next point")
+    value: float
+
+
 class HarmonyIn(BaseModel):
     startTick: int
     durationTicks: int
@@ -1831,6 +1836,111 @@ def build_mcp_server(ctx: AppContext) -> MCPServer:
                 resolution_ticks=resolution_ticks,
             ),
             author="agent",
+            operation_id=operation_id,
+        ).to_dict()
+
+    @server.tool()
+    @_tool_errors
+    def set_effect_automation(
+        project_id: str,
+        expected_revision: int,
+        owner_id: Annotated[str, Field(description="A track id or a bus id")],
+        effect: Annotated[int, Field(ge=0, le=7, description="Index in its effect chain")],
+        param: Annotated[
+            str,
+            Field(
+                description="filter: cutoffHz; reverb/delay/bitcrush: mix; distortion: drive "
+                "or mix; width: amount"
+            ),
+        ],
+        points: list[EffectPointIn],
+        start_bar: Annotated[int | None, Field(description="1-based, inclusive")] = None,
+        end_bar: Annotated[int | None, Field(description="1-based, inclusive")] = None,
+        start_tick: int | None = None,
+        end_tick: int | None = None,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Draw an effect parameter over time on a track or bus (replaces the points in
+        the range; empty list clears). Values glide in a straight line between points
+        (cutoff glides evenly in pitch) and hold outside them. Use for filter sweeps,
+        a reverb or delay throw on one phrase, or a part widening into the chorus.
+        Changing the effect at that index in the chain removes its lanes."""
+        snap = service.get_project(project_id)
+        lo, hi = _range(snap.score, start_bar, end_bar, start_tick, end_tick)
+        return service.set_effect_automation(
+            project_id,
+            expected_revision=expected_revision,
+            owner_id=owner_id,
+            effect=effect,
+            param=param,
+            start_tick=lo,
+            end_tick=hi,
+            points=[p.model_dump() for p in points],
+            operation_id=operation_id,
+        ).to_dict()
+
+    @server.tool()
+    @_tool_errors
+    def automate_curve(
+        project_id: str,
+        expected_revision: int,
+        owner_id: Annotated[str, Field(description="A track id (or a bus id for effects)")],
+        shape: Literal["linear", "exponential", "sine", "triangle", "square", "steps"],
+        from_value: float,
+        to_value: float,
+        lane: Annotated[
+            Literal[
+                "expression",
+                "modulation",
+                "pitchBend",
+                "sustain",
+                "volume",
+                "pan",
+                "reverb",
+                "chorus",
+                "brightness",
+            ]
+            | None,
+            Field(description="A MIDI lane of a track; or give effect and param"),
+        ] = None,
+        effect: Annotated[int | None, Field(ge=0, le=7)] = None,
+        param: str | None = None,
+        start_bar: Annotated[int | None, Field(description="1-based, inclusive")] = None,
+        end_bar: Annotated[int | None, Field(description="1-based, inclusive")] = None,
+        start_tick: int | None = None,
+        end_tick: int | None = None,
+        cycles: Annotated[
+            float, Field(gt=0, le=64, description="sine/triangle/square: cycles in the range")
+        ] = 1.0,
+        steps: Annotated[int, Field(ge=2, le=64, description="steps: number of levels")] = 4,
+        resolution_ticks: Annotated[
+            int, Field(ge=10, le=3840, description="One point every N ticks (120 = 1/32)")
+        ] = 120,
+        operation_id: str | None = None,
+    ) -> dict[str, Any]:
+        """One call for a shaped curve over a bar range, replacing that range's points:
+        linear (fades, sweeps), exponential (even in ratio; best for cutoff Hz), sine,
+        triangle and square (LFOs: tremolo with expression, auto-pan with pan, a wobble
+        with filter cutoffHz; `cycles` across the range), steps (`steps` levels).
+        from_value is the start (and the low point of an LFO), to_value the end (and its
+        peak). MIDI lanes take whole numbers in their range; effect params their range."""
+        snap = service.get_project(project_id)
+        lo, hi = _range(snap.score, start_bar, end_bar, start_tick, end_tick)
+        return service.automate_curve(
+            project_id,
+            expected_revision=expected_revision,
+            owner_id=owner_id,
+            start_tick=lo,
+            end_tick=hi,
+            shape=shape,
+            from_value=from_value,
+            to_value=to_value,
+            lane=lane,
+            effect=effect,
+            param=param,
+            cycles=cycles,
+            steps=steps,
+            resolution_ticks=resolution_ticks,
             operation_id=operation_id,
         ).to_dict()
 

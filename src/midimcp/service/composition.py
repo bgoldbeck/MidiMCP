@@ -1803,7 +1803,9 @@ class CompositionService:
 
         def change(score: Score, brief: Brief) -> tuple[Score, Brief, tuple[str, ...]]:
             track = _require_track(score, track_id)
-            updated = self._build(Track, **{**track.to_json_dict(), "effects": chain})
+            data = track.to_json_dict()
+            data["effectAutomation"] = _lanes_for(track, chain)
+            updated = self._build(Track, **{**data, "effects": chain})
             return _replace_track(score, updated), brief, ()
 
         what = f"preset {preset!r}" if preset else f"{len(chain)} effect(s)"
@@ -1850,6 +1852,8 @@ class CompositionService:
                     data[key] = float(value) if key == "gainDb" else value
             if chain is not None:
                 data["effects"] = chain
+                if existing is not None:
+                    data["effectAutomation"] = _lanes_for(existing, chain)
             bus = self._build(Bus, **data)
             buses = [bus if b.id == bus_id else b for b in score.buses]
             if existing is None:
@@ -1933,6 +1937,156 @@ class CompositionService:
             author,
             operation_id,
             f"Routed track {track_id!r}",
+        )
+
+    def set_effect_automation(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        owner_id: str,
+        effect: int,
+        param: str,
+        start_tick: int,
+        end_tick: int,
+        points: Sequence[dict[str, Any]],
+        author: Author = "agent",
+        operation_id: str | None = None,
+    ) -> OperationResult:
+        """Replace one effect parameter's points inside ``[start_tick, end_tick)`` on a
+        track or bus (values glide between points). An empty list clears the range; a
+        lane left with no points is removed."""
+        if start_tick < 0 or end_tick <= start_tick:
+            raise InvalidRange("range must satisfy 0 <= startTick < endTick")
+        pairs = []
+        for index, raw in enumerate(points):
+            tick, value = raw.get("tick"), raw.get("value")
+            if (
+                type(tick) is not int
+                or not isinstance(value, int | float)
+                or set(raw)
+                - {
+                    "tick",
+                    "value",
+                }
+            ):
+                raise InvalidOperation(f"point {index}: needs integer 'tick' and number 'value'")
+            if not start_tick <= tick < end_tick:
+                raise InvalidRange(
+                    f"point {index}: tick {tick} is outside [{start_tick}, {end_tick})"
+                )
+            pairs.append((tick, float(value)))
+        if len({t for t, _ in pairs}) != len(pairs):
+            raise InvalidOperation("two points share a tick")
+
+        def change(score: Score, brief: Brief) -> tuple[Score, Brief, tuple[str, ...]]:
+            if end_tick > score.timeline.total_ticks:
+                raise InvalidRange(f"endTick {end_tick} is past totalTicks")
+            owner = _require_owner(score, owner_id)
+            lanes = [lane.to_json_dict() for lane in owner.effect_automation]
+            current = next(
+                (lane for lane in lanes if (lane["effect"], lane["param"]) == (effect, param)),
+                None,
+            )
+            kept = [
+                p
+                for p in (current or {}).get("points", [])
+                if not start_tick <= p["tick"] < end_tick
+            ]
+            merged = sorted(
+                kept + [{"tick": t, "value": v} for t, v in pairs], key=lambda p: p["tick"]
+            )
+            lanes = [lane for lane in lanes if lane is not current]
+            if merged:
+                lanes.append({"effect": effect, "param": param, "points": merged})
+            lanes.sort(key=lambda lane: (lane["effect"], lane["param"]))
+            return _replace_owner(score, owner, effectAutomation=lanes), brief, ()
+
+        return self._mutate(
+            project_id,
+            expected_revision,
+            change,
+            author,
+            operation_id,
+            f"Automated effect {effect} {param} on {owner_id!r}",
+        )
+
+    def automate_curve(
+        self,
+        project_id: str,
+        *,
+        expected_revision: int,
+        owner_id: str,
+        start_tick: int,
+        end_tick: int,
+        shape: str,
+        from_value: float,
+        to_value: float,
+        lane: str | None = None,
+        effect: int | None = None,
+        param: str | None = None,
+        cycles: float = 1.0,
+        steps: int = 4,
+        resolution_ticks: int = 120,
+        author: Author = "agent",
+        operation_id: str | None = None,
+    ) -> OperationResult:
+        """Draw a shaped curve (linear, exponential, sine, triangle, square, steps) over a
+        range: on a MIDI lane of a track (``lane``) or on an effect parameter of a track
+        or bus (``effect`` index and ``param``). Replaces the points in the range."""
+        from midimcp.music.curves import curve_points
+
+        if (lane is None) == (effect is None or param is None):
+            raise InvalidOperation("give lane, or effect and param")
+        if not 10 <= resolution_ticks <= 3840:
+            raise InvalidOperation("resolutionTicks must be 10-3840")
+        if not 0 < cycles <= 64 or not 2 <= steps <= 64:
+            raise InvalidOperation("cycles must be 0-64 and steps 2-64")
+        try:
+            raw = curve_points(
+                start_tick,
+                end_tick,
+                shape,
+                from_value,
+                to_value,
+                cycles=cycles,
+                steps=steps,
+                resolution=resolution_ticks,
+            )
+        except ValueError as exc:
+            raise InvalidOperation(str(exc)) from exc
+        if lane is not None:
+            if lane not in AUTOMATION_LANES:
+                raise InvalidOperation(f"lane must be one of {', '.join(AUTOMATION_LANES)}")
+            _, low, high, _ = AUTOMATION_LANES[lane]
+            points, last = [], None
+            for tick, value in raw:
+                level = max(low, min(high, round(value)))
+                if level != last:  # MIDI lanes are steps: repeats add nothing
+                    points.append({"tick": tick, "value": level})
+                    last = level
+            return self.set_automation(
+                project_id,
+                expected_revision=expected_revision,
+                track_id=owner_id,
+                lane=lane,
+                start_tick=start_tick,
+                end_tick=end_tick,
+                points=points,
+                author=author,
+                operation_id=operation_id,
+            )
+        return self.set_effect_automation(
+            project_id,
+            expected_revision=expected_revision,
+            owner_id=owner_id,
+            effect=effect,
+            param=param,
+            start_tick=start_tick,
+            end_tick=end_tick,
+            points=[{"tick": t, "value": round(v, 6)} for t, v in raw],
+            author=author,
+            operation_id=operation_id,
         )
 
     def set_tempo_map(
@@ -2318,6 +2472,31 @@ class _NoteIds:
             raise InvalidOperation(f"note id {note_id!r} already exists")
         self.used.add(note_id)
         self.created.append(note_id)
+
+
+def _lanes_for(owner: Any, chain: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The owner's effect lanes that still fit ``chain``: same effect type at the index."""
+    return [
+        lane.to_json_dict()
+        for lane in owner.effect_automation
+        if lane.effect < len(chain)
+        and chain[lane.effect].get("type") == owner.effects[lane.effect].type
+    ]
+
+
+def _require_owner(score: Score, owner_id: str) -> Any:
+    owner = score.track(owner_id) or score.bus(owner_id)
+    if owner is None:
+        raise TrackNotFound(f"no track or bus {owner_id!r}")
+    return owner
+
+
+def _replace_owner(score: Score, owner: Any, **changes: Any) -> Score:
+    data = {**owner.to_json_dict(), **changes}
+    if isinstance(owner, Track):
+        return _replace_track(score, Track.model_validate(data))
+    bus = Bus.model_validate(data)
+    return _with(score, buses=[bus if b.id == bus.id else b for b in score.buses])
 
 
 def _effect_chain(

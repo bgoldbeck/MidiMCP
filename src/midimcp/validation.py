@@ -427,6 +427,18 @@ def _check_tracks(score: Score, brief: Brief, strict_key: bool) -> list[Issue]:
 def _check_automation(score: Score) -> list[Issue]:
     total = score.timeline.total_ticks
     issues = []
+    for owner in [*score.tracks, *score.buses]:
+        for lane in owner.effect_automation:
+            late = [p for p in lane.points if p.tick >= total]
+            if late:
+                issues.append(
+                    _warning(
+                        "EFFECT_AUTOMATION_OUTSIDE_TIMELINE",
+                        f"{owner.id} effect {lane.effect} {lane.param} point at tick "
+                        f"{late[0].tick} is past totalTicks {total}",
+                        tick=late[0].tick,
+                    )
+                )
     for track in score.tracks:
         if track.sampler is not None:
             ignored = [

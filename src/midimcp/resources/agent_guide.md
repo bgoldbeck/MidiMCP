@@ -127,6 +127,8 @@ For more than the synth's own sends, give a track an effect chain with `set_effe
 
 When several parts should share one space, make a bus (`set_bus` with a reverb at `mix` 1.0, or the `cathedral` preset) and `set_track_routing` sends to it at -12 to -3 dB, rather than a reverb on each track. Group parts that move together (all drums, all strings) by routing their `output` to one bus, then shape the group with its chain and `gain_db`. For a pumping pad or a bass that makes room for the kick, put a `compressor` with `sidechain` set to the drum track on the pad or bass (threshold around -30, ratio 4-8, fast attack, release 80-150 ms).
 
+Movement makes a mix feel alive. `automate_curve` draws one in a call: a filter `cutoffHz` sweep (`exponential`, 200 to 8000 Hz) over the bar before a chorus, a `sine` on `pan` for a slow auto-pan, a `volume` or `expression` fade, a delay `mix` raised on the last note of a phrase (a "throw"), a width `amount` that opens up in the chorus.
+
 ## Patterns and markers
 
 For a groove, ostinato or drum beat that repeats, write it once, `save_pattern` it (from the track's bars), then `place_pattern` with `repeat`. To change every repeat, save the pattern again. To vary one repeat, `remove_placements` it with `keep_notes=true` and edit those notes. Use `set_markers` for cues the game cares about ("boss enters", "loop point").

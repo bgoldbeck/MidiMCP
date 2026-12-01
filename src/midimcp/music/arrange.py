@@ -33,6 +33,7 @@ from midimcp.model.score import (
     SEND_FIELDS,
     Automation,
     ControlPoint,
+    EffectPoint,
     HarmonyEvent,
     LoopRegion,
     Note,
@@ -41,6 +42,7 @@ from midimcp.model.score import (
     TempoChange,
     Track,
 )
+from midimcp.music import fx_lanes
 
 
 class ArrangeError(ValueError):
@@ -148,9 +150,10 @@ def insert_space(score: Score, at: int, length: int) -> Score:
     timeline = timeline.model_copy(
         update={"total_ticks": timeline.total_ticks + length, "loop": loop, "tempo_changes": tempo}
     )
-    return _with_tracks(
+    shifted = _with_tracks(
         score, tracks, harmony=harmony, sections=sections, timeline=timeline, markers=markers
     )
+    return fx_lanes.edit_all(shifted, lambda lane: fx_lanes.insert(lane, at, length))
 
 
 def _shift_section(section: Section, at: int, length: int) -> Section:
@@ -253,9 +256,10 @@ def remove_span(score: Score, lo: int, hi: int) -> Score:
             "tempo_us_per_quarter": start_tempo,
         }
     )
-    return _with_tracks(
+    cut_score = _with_tracks(
         score, tracks, harmony=harmony, sections=sections, timeline=timeline, markers=markers
     )
+    return fx_lanes.edit_all(cut_score, lambda lane: fx_lanes.remove(lane, lo, hi))
 
 
 # ------------------------------------------------------------ copy / paste
@@ -269,13 +273,14 @@ class Clip:
     notes: dict[str, list[Note]] = field(default_factory=dict)
     lanes: dict[str, dict[str, list[ControlPoint]]] = field(default_factory=dict)
     harmony: list[HarmonyEvent] = field(default_factory=list)
+    fx: dict[tuple[str, int, str], list[EffectPoint]] = field(default_factory=dict)
 
 
 def extract(score: Score, lo: int, hi: int) -> Clip:
     """Copy notes starting in ``[lo, hi)``, automation in force there, and the chords."""
     if not 0 <= lo < hi <= score.timeline.total_ticks:
         raise ArrangeError("range must be inside the song")
-    clip = Clip(length=hi - lo)
+    clip = Clip(length=hi - lo, fx=fx_lanes.extract_all(score, lo, hi))
     for track in score.tracks:
         clip.notes[track.id] = [
             n.model_copy(
@@ -369,7 +374,8 @@ def paste(score: Score, clip: Clip, at: int, new_id: NewId) -> Score:
             harmony.append(h.model_copy(update={"start_tick": end, "duration_ticks": h_end - end}))
     harmony += [h.model_copy(update={"start_tick": h.start_tick + at}) for h in clip.harmony]
     harmony.sort(key=lambda h: h.start_tick)
-    return _with_tracks(score, tracks, harmony=harmony)
+    pasted = _with_tracks(score, tracks, harmony=harmony)
+    return fx_lanes.paste_all(pasted, clip.fx, at, clip.length)
 
 
 def _paste_lane(

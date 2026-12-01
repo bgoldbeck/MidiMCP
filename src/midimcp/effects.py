@@ -30,7 +30,7 @@ from midimcp.model.score import (
     WidthEffect,
 )
 
-EFFECTS_VERSION: Final = "track-fx-1"
+EFFECTS_VERSION: Final = "track-fx-2"
 _FIR_SIZE: Final = 8192
 _BLOCK: Final = 1 << 16
 
@@ -126,9 +126,37 @@ def eq(signal: np.ndarray, fx: EqEffect, rate: int) -> np.ndarray:
     return _apply_fir(signal, _fir(magnitude, rate))
 
 
-def filter_(signal: np.ndarray, fx: FilterEffect, rate: int) -> np.ndarray:
-    impulse = _fir(lambda f: _two_pole(fx.mode, f, fx.cutoff_hz, fx.resonance), rate)
-    return _apply_fir(signal, impulse)
+def filter_(
+    signal: np.ndarray, fx: FilterEffect, rate: int, cutoff: np.ndarray | None = None
+) -> np.ndarray:
+    """Static filter, or with ``cutoff`` (Hz per frame) a sweep by short-time spectra."""
+    if cutoff is None:
+        impulse = _fir(lambda f: _two_pole(fx.mode, f, fx.cutoff_hz, fx.resonance), rate)
+        return _apply_fir(signal, impulse)
+    return _sweep(signal, fx, rate, cutoff)
+
+
+_STFT: Final = 2048
+_STFT_HOP: Final = 512
+
+
+def _sweep(signal: np.ndarray, fx: FilterEffect, rate: int, cutoff: np.ndarray) -> np.ndarray:
+    frames = signal.shape[0]
+    pad = _STFT
+    x = np.concatenate([np.zeros((pad, 2)), signal, np.zeros((pad, 2))])
+    window = np.hanning(_STFT + 1)[:-1]
+    freqs = np.fft.rfftfreq(_STFT, 1 / rate)
+    out = np.zeros_like(x)
+    norm = np.zeros(len(x))
+    for start in range(0, len(x) - _STFT + 1, _STFT_HOP):
+        centre = min(max(start + _STFT // 2 - pad, 0), frames - 1)
+        gain = _two_pole(fx.mode, freqs, float(cutoff[centre]), fx.resonance)
+        chunk = x[start : start + _STFT] * window[:, None]
+        spectrum = np.fft.rfft(chunk, axis=0) * gain[:, None]
+        out[start : start + _STFT] += np.fft.irfft(spectrum, _STFT, axis=0) * window[:, None]
+        norm[start : start + _STFT] += window**2
+    norm[norm < 1e-9] = 1.0
+    return (out / norm[:, None])[pad : pad + frames]
 
 
 _DETECT_BLOCK: Final = 32  # samples per level reading (0.67 ms at 48 kHz)
@@ -175,7 +203,9 @@ def compressor(
     return signal * (10 ** (gain_db / 20))[:, None]
 
 
-def delay(signal: np.ndarray, fx: DelayEffect, rate: int, tempo_us: int) -> np.ndarray:
+def delay(
+    signal: np.ndarray, fx: DelayEffect, rate: int, tempo_us: int, mix: np.ndarray | None = None
+) -> np.ndarray:
     seconds = fx.beats * tempo_us / 1_000_000 if fx.beats is not None else fx.time_ms / 1000
     gap = max(1, round(seconds * rate))
     frames = signal.shape[0]
@@ -191,7 +221,7 @@ def delay(signal: np.ndarray, fx: DelayEffect, rate: int, tempo_us: int) -> np.n
         gain *= fx.feedback
         shift += gap
         echo += 1
-    return signal + fx.mix * wet
+    return signal + (fx.mix if mix is None else mix[:, None]) * wet
 
 
 def reverb_impulse(fx: ReverbEffect, rate: int, seed: int) -> np.ndarray:
@@ -209,39 +239,54 @@ def reverb_impulse(fx: ReverbEffect, rate: int, seed: int) -> np.ndarray:
     return impulse / np.maximum(np.sqrt(np.sum(impulse**2, axis=0)), 1e-9)
 
 
-def reverb(signal: np.ndarray, fx: ReverbEffect, rate: int, seed: int) -> np.ndarray:
+def reverb(
+    signal: np.ndarray, fx: ReverbEffect, rate: int, seed: int, mix: np.ndarray | None = None
+) -> np.ndarray:
     impulse = reverb_impulse(fx, rate, seed)
     frames = signal.shape[0]
     wet = np.empty_like(signal)
     for channel in range(2):
         wet[:, channel] = convolve(signal[:, channel], impulse[:, channel])[:frames]
-    return signal * (1 - fx.mix * 0.5) + wet * fx.mix
+    amount = fx.mix if mix is None else mix[:, None]
+    return signal * (1 - amount * 0.5) + wet * amount
 
 
-def distortion(signal: np.ndarray, fx: DistortionEffect) -> np.ndarray:
-    amount = 1.0 + 9.0 * fx.drive
-    return _mix(signal, np.tanh(signal * amount) / np.tanh(amount), fx.mix)
+def distortion(
+    signal: np.ndarray,
+    fx: DistortionEffect,
+    drive: np.ndarray | None = None,
+    mix: np.ndarray | None = None,
+) -> np.ndarray:
+    amount = 1.0 + 9.0 * (fx.drive if drive is None else drive[:, None])
+    wet = np.tanh(signal * amount) / np.tanh(amount)
+    return _mix(signal, wet, fx.mix if mix is None else mix[:, None])
 
 
-def bitcrush(signal: np.ndarray, fx: BitcrushEffect, rate: int) -> np.ndarray:
+def bitcrush(
+    signal: np.ndarray, fx: BitcrushEffect, rate: int, mix: np.ndarray | None = None
+) -> np.ndarray:
     step = max(1, round(rate / fx.sample_rate))
     held = np.repeat(signal[::step], step, axis=0)[: signal.shape[0]]
     levels = 2 ** (fx.bits - 1)
-    return _mix(signal, np.round(held * levels) / levels, fx.mix)
+    return _mix(signal, np.round(held * levels) / levels, fx.mix if mix is None else mix[:, None])
 
 
 _HAAS_MS: Final = 11.0
 
 
-def width(signal: np.ndarray, fx: WidthEffect, rate: int) -> np.ndarray:
+def width(
+    signal: np.ndarray, fx: WidthEffect, rate: int, amount: np.ndarray | None = None
+) -> np.ndarray:
     """Mid/side width. Above 1 also adds a short delayed copy of the mid to the side
     (the Haas trick), so a mono part widens too."""
+    spread = fx.amount if amount is None else amount
     mid = (signal[:, 0] + signal[:, 1]) / 2
-    side = (signal[:, 0] - signal[:, 1]) / 2 * fx.amount
-    if fx.amount > 1:
+    side = (signal[:, 0] - signal[:, 1]) / 2 * spread
+    extra = np.maximum(np.asarray(spread, dtype=float) - 1, 0)
+    if np.any(extra > 0):
         shift = round(_HAAS_MS / 1000 * rate)
         late = np.concatenate([np.zeros(shift), mid[:-shift]]) if shift < len(mid) else 0 * mid
-        side = side + (fx.amount - 1) * 0.35 * late
+        side = side + extra * 0.35 * late
     return np.stack([mid + side, mid - side], axis=1)
 
 
@@ -260,29 +305,47 @@ def apply_chain(
     tempo_us: int,
     track_id: str,
     keys: dict[int, np.ndarray] | None = None,
+    curves: dict[tuple[int, str], np.ndarray] | None = None,
 ) -> np.ndarray:
     """Run ``signal`` through ``chain`` in order. ``keys`` maps a compressor's chain
-    index to its sidechain detector signal."""
+    index to its sidechain detector signal; ``curves`` maps (index, param) to that
+    parameter's value at every frame (effect automation)."""
+    curves = curves or {}
     for index, fx in enumerate(chain):
+
+        def curve(param: str, index: int = index) -> np.ndarray | None:
+            return curves.get((index, param))
+
         if isinstance(fx, EqEffect):
             signal = eq(signal, fx, rate)
         elif isinstance(fx, CompressorEffect):
             signal = compressor(signal, fx, rate, (keys or {}).get(index))
         elif isinstance(fx, DelayEffect):
-            signal = delay(signal, fx, rate, tempo_us)
+            signal = delay(signal, fx, rate, tempo_us, curve("mix"))
         elif isinstance(fx, ReverbEffect):
-            signal = reverb(signal, fx, rate, effect_seed(track_id, index))
+            signal = reverb(signal, fx, rate, effect_seed(track_id, index), curve("mix"))
         elif isinstance(fx, DistortionEffect):
-            signal = distortion(signal, fx)
+            signal = distortion(signal, fx, curve("drive"), curve("mix"))
         elif isinstance(fx, BitcrushEffect):
-            signal = bitcrush(signal, fx, rate)
+            signal = bitcrush(signal, fx, rate, curve("mix"))
         elif isinstance(fx, FilterEffect):
-            signal = filter_(signal, fx, rate)
+            signal = filter_(signal, fx, rate, curve("cutoffHz"))
         elif isinstance(fx, WidthEffect):
-            signal = width(signal, fx, rate)
+            signal = width(signal, fx, rate, curve("amount"))
         else:  # pragma: no cover - the model's union is closed
             raise TypeError(f"unknown effect {fx!r}")
     return signal
+
+
+def lane_curve(points: Sequence[tuple[int, float]], frames: int, log: bool) -> np.ndarray:
+    """Per-frame values of a lane given (frame, value) points: straight lines between
+    points (in log for frequencies), held before the first and after the last."""
+    xs = np.array([f for f, _ in points], dtype=float)
+    ys = np.array([v for _, v in points], dtype=float)
+    if log:
+        ys = np.log(ys)
+    values = np.interp(np.arange(frames), xs, ys)
+    return np.exp(values) if log else values
 
 
 # -------------------------------------------------------------------- presets
