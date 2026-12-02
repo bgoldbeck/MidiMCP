@@ -80,7 +80,9 @@ export function setupTemplates({ api, el, showError, instrumentName }) {
   function render(t) {
     const prompt = `Using the midimcp tools, create a song from the "${t.id}" template titled "My ${t.name} Theme". ` +
       "Fill every section following the chord chart, the section layers (which parts play, rest, enter or exit) and the template guidance, " +
-      "then validate, fix the warnings that make sense, and render a preview.";
+      (t.mix
+        ? "then give it a production pass following the template's mix notes, run mix_snapshot and fix high overlaps, validate and fix the warnings that make sense, and render a preview at about -16 LUFS."
+        : "then validate, fix the warnings that make sense, and render a preview.");
     const actions = el("div", { class: "buttons" },
       el("button", { class: "secondary", onclick: duplicate }, "Duplicate"),
       t.builtIn ? null : el("button", { class: "secondary", onclick: edit }, "Edit"),
@@ -118,6 +120,8 @@ export function setupTemplates({ api, el, showError, instrumentName }) {
       Object.keys(t.patterns).length ? list(Object.entries(t.patterns).map(([k, v]) => `${k}: ${v}`)) : null,
       t.expression ? el("h3", { text: "Expression (sound played, not typed)" }) : null,
       t.expression ? el("p", { text: t.expression }) : null,
+      t.mix ? el("h3", { text: "Mix and production" }) : null,
+      t.mix ? el("p", { text: t.mix }) : null,
       el("h3", { text: "Do" }), list(t.dos),
       el("h3", { text: "Don't" }), list(t.donts),
       el("h3", { text: "Prompt to use it" }),

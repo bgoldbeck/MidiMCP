@@ -308,6 +308,7 @@ def test_library_duplicate_edit_delete(tmp_path: Path) -> None:
             ),
             "already has a layer",
         ),
+        (lambda d: d.update(mix=5), "'mix' must be text"),
     ],
 )
 def test_template_validation_errors(tmp_path: Path, change, message: str) -> None:
@@ -479,3 +480,23 @@ def test_custom_template_category(tmp_path: Path) -> None:
     data["category"] = "x" * 41
     with pytest.raises(TemplateError):
         library.save("my-tavern", data)
+
+
+def test_open_sea_mix_notes_name_real_tools_and_presets(tmp_path: Path) -> None:
+    """The production notes may only point at tools and parameters that exist."""
+    import re
+
+    from midimcp.context import AppContext
+    from midimcp.mcp_server import build_mcp_server
+
+    mix = TEMPLATES["old-realm-sailing"].mix
+    assert mix, "Open Sea carries production notes"
+    tools = set(build_mcp_server(AppContext(tmp_path))._tool_manager._tools)
+    named = set(re.findall(r"\b([a-z]+_[a-z_]+)\b", mix))
+    params = {"chorus_send", "reverb_send", "loudness_lufs"}
+    assert named - params <= tools, named - params - tools
+    assert {"set_bus", "set_track_routing", "automate_curve", "mix_snapshot"} <= named
+    assert all(t.mix == "" for k, t in TEMPLATES.items() if k != "old-realm-sailing")
+    library = TemplateLibrary(tmp_path)
+    library.duplicate("old-realm-sailing", "mine")
+    assert library.get("mine").mix == mix
