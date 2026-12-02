@@ -46,7 +46,8 @@ resource midimcp://guide first. Workflow: list_templates -> create_project with
 template_id (gives tracks, sections, a chord chart and sectionPlans) -> replace_notes
 (by bar range, following the chords; in each section only the parts its layers
 say play, entering and exiting at the given bars) -> humanize_notes + shape_expression on the melody
-(so it sounds played, not typed) -> validate_project -> render_preview. Every
+(so it sounds played, not typed) -> if get_template has "mix" notes, a production pass that
+follows them -> validate_project -> render_preview. Every
 mutation needs expected_revision (the latest revision you received). Locked
 material is protected: never try to bypass LOCKED errors.
 For natural flute, optionally list_sampler_patches -> update_track with a sampler

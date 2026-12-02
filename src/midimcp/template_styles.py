@@ -618,6 +618,21 @@ OLD_REALM: Final[tuple[Template, ...]] = (
         "small velocity changes on its inner notes. Let harp rolls decay between entries. If "
         "adding CC64 to a responsive harp patch, use it on a section-opening roll and lift "
         "before the next chord. Keep pedal up on oboe, bowed strings and cello.",
+        mix="Production (audio renders; MIDI export keeps only the sends). One shared "
+        "sea-air hall: set_bus 'hall' with a reverb (decay about 2.6 s, damping 0.55, "
+        "predelay 25 ms, mix 1.0) and send to it with set_track_routing: strings -6 dB, "
+        "harp -8, oboe -12, pizzicato -14; keep the cello dry so the low end stays clear. "
+        "Harp: a ping-pong delay of one dotted-quarter beat (beats 1.5, feedback 0.25, mix "
+        "0.2) so its runs spray across the stereo like sea spray. Strings: a low-pass filter "
+        "whose cutoff opens with the swells: automate_curve exponential from about 700 Hz to "
+        "9000 Hz over bars 3-4 as they swell in, close to about 1800 Hz through Calm, and "
+        "open again into A'. Pizzicato: chorus_send about 30 for a gentle rocking shimmer. "
+        "Oboe: eq low cut about 220 Hz so it does not crowd the cello. Add markers for game "
+        "cues at A (set-sail), B (open-water), Calm (calm) and A' (loop-restart). Then run "
+        "mix_snapshot on the whole song, fix high overlaps first, and before finishing run "
+        "it with mode rendered; export WAV/MP3 with loudness_lufs -16. If the MIDI file will "
+        "be used in a game, use reverb_send about 50 on strings and harp instead of the bus. "
+        "Sound effect clips only if asked (a looping theme repeats them every pass).",
     ),
     Template(
         id="old-realm-dungeon",

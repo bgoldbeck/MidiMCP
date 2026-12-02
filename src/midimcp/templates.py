@@ -146,6 +146,9 @@ class Template:
     donts: tuple[str, ...]
     patterns: dict[str, str] = field(default_factory=dict)
     expression: str = ""  # how to humanize / shape the parts (humanize_notes, shape_expression)
+    # Production notes: buses, effects, automation, markers, the mix check and a loudness
+    # target. Empty = no audio production beyond the parts' own sound.
+    mix: str = ""
     category: str = ""  # group shown on the Templates page; empty = derived from the id
 
     @property
@@ -1024,6 +1027,7 @@ _TEMPLATE_FIELDS = (
     "donts",
     "patterns",
     "expression",
+    "mix",
     "category",
 )
 _ID_TEXT = re.compile(r"^[a-z0-9][a-z0-9-]{0,47}$")
@@ -1263,6 +1267,10 @@ def template_from_dict(data: Any) -> Template:
     expression = data.get("expression", "")
     if not isinstance(expression, str):
         errors.append("template: 'expression' must be text")
+    mix = data.get("mix", "")
+    if not isinstance(mix, str):
+        errors.append("template: 'mix' must be text")
+        mix = ""
     category = data.get("category", "")
     if not isinstance(category, str) or len(category) > MAX_CATEGORY_LENGTH:
         errors.append(f"template: 'category' must be text of at most {MAX_CATEGORY_LENGTH} chars")
@@ -1291,6 +1299,7 @@ def template_from_dict(data: Any) -> Template:
         donts=tuple(str(d) for d in donts),
         patterns=dict(patterns),
         expression=expression,
+        mix=mix,
         category=category.strip(),
     )
 
